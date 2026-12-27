@@ -1,0 +1,256 @@
+<!doctype html>
+<html lang="pl"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Silnik M4+2 Piotra Mężyka - symulacja</title>
+<style>
+:root{color-scheme:dark;--bg:#0d1117;--card:#161b22;--line:#30363d;--txt:#e6edf3;--mut:#8b949e;--acc:#f0883e;--blue:#58a6ff;--green:#3fb950}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--txt);font:15px/1.45 system-ui,sans-serif}
+header{padding:14px 18px 4px}h1{margin:0;font-size:22px}h1 span{color:var(--acc)}
+.sub{color:var(--mut);max-width:1100px}
+main{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:14px;padding:14px 18px;max-width:1500px;margin:auto}
+@media(max-width:900px){main{grid-template-columns:1fr}}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px}
+canvas{width:100%;height:auto;display:block}
+.charts{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:14px}
+@media(max-width:700px){.charts{grid-template-columns:1fr}}
+label{display:block;margin:10px 0 2px;color:var(--mut);font-size:13px}
+label b{color:var(--txt);float:right}
+input[type=range]{width:100%}select,button{background:#21262d;color:var(--txt);border:1px solid var(--line);border-radius:8px;padding:7px 10px}
+button{cursor:pointer}button:hover{border-color:var(--acc)}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;margin-top:10px}
+.stat{background:#0d1117;border:1px solid var(--line);border-radius:10px;padding:8px}
+.stat small{color:var(--mut);display:block}.stat strong{font-size:19px}
+#phase{font-size:20px;font-weight:700;color:var(--acc)}
+.warn{border-left:4px solid var(--acc);padding:8px 12px;background:#221a12;border-radius:8px}
+a{color:var(--blue)}footer{padding:0 18px 24px;color:var(--mut);max-width:1500px;margin:auto}
+.legend{font-size:13px;color:var(--mut)}
+</style></head><body>
+<header>
+<h1>Silnik <span>M4+2</span> Piotra Mężyka - ekstremalnie realistyczna symulacja*</h1>
+<p class="sub">Dwutłokowy silnik spalinowy: dwa współosiowe tłoki naprzeciw siebie, jeden pracuje w cyklu 2-suwowym,
+drugi w 4-suwowym, wał 4-suwu obraca się <b>2x szybciej</b>, wspólna głowica-pierścień, dwie świece, wtrysk,
+sprężarka mechaniczna, zawór obrotowy dolotu, okna wydechowe, zmienny stopień sprężania przez kąt alfa i położenie tłoków.</p>
+<p class="warn">*Uczciwie: to model fizyczny 0D + dokładna kinematyka korbowa, <b>nie</b> CFD i <b>nie</b> zwalidowany na hamowni -
+publicznych danych pomiarowych nie znaleźliśmy. Twierdzenia o sprawności ok. 70% i 150 KM z 1000 cm3 pochodzą od wynalazcy
+i źródeł wtórnych, nie są tu potwierdzone. Model pokazuje, co wynika z geometrii i termodynamiki przy zadanych założeniach.</p>
+</header>
+<main>
+<section>
+<div class="card">
+<div class="row"><span id="phase">-</span><span class="legend" id="angles"></span></div>
+<canvas id="engine" width="1100" height="520"></canvas>
+<div class="legend">Niebieskie cząstki = świeży ładunek, szare = spaliny, pomarańczowe = płomień.
+Lewy tłok: moduł 2-suwowy. Prawy tłok: moduł 4-suwowy, wał 2x szybciej, przekładnia 2:1 na dole.</div>
+<div class="grid" id="stats"></div>
+</div>
+<div class="charts">
+<div class="card"><b>Wykres p-V</b><canvas id="pv" width="520" height="340"></canvas></div>
+<div class="card"><b>Ciśnienie i momenty wałów</b><canvas id="pt" width="520" height="340"></canvas>
+<div class="legend">Pomarańczowy: ciśnienie. Niebieski: moment wału 2-suwu. Zielony: moment wału 4-suwu.</div></div>
+</div>
+</section>
+<aside class="card">
+<div class="row">
+<button id="play">Pauza</button><button id="slow">Slow-mo x20</button><button id="step">Krok 5°</button>
+</div>
+<label>Prędkość wału 2-suwu [obr/min] <b id="v-rpm2"></b></label>
+<input type="range" id="rpm2" min="600" max="7000" step="50" value="3000">
+<label>Doładowanie sprężarki [bar abs] <b id="v-boostBar"></b></label>
+<input type="range" id="boostBar" min="1" max="2.6" step="0.05" value="1.45">
+<label>Lambda <b id="v-lambda"></b></label>
+<input type="range" id="lambda" min="0.7" max="1.8" step="0.05" value="1">
+<label>Zapłon przed GMP [°] <b id="v-ignitionBtdc"></b></label>
+<input type="range" id="ignitionBtdc" min="0" max="40" step="1" value="14">
+<label>Kąt alfa wałów [°] (źródło: 40±20) <b id="v-alphaDeg"></b></label>
+<input type="range" id="alphaDeg" min="20" max="60" step="1" value="40">
+<label>Stosunek skoków k=S4/S2 <b id="v-k"></b></label>
+<input type="range" id="k" min="0.5" max="1" step="0.01" value="0.75">
+<label>Położenie względne tłoków / luz [mm] <b id="v-clearanceMm"></b></label>
+<input type="range" id="clearanceMm" min="8" max="34" step="0.5" value="18">
+<label>Paliwo (wielopaliwowość to twierdzenie źródła)</label>
+<select id="fuel"><option value="petrol">Benzyna 95</option><option value="e85">Etanol E85</option>
+<option value="lpg">LPG</option><option value="hydrogen">Wodór</option><option value="diesel">Diesel</option></select>
+<label><input type="checkbox" id="hcci"> Tryb HCCI (samozapłon, uproszczony próg T/p)</label>
+<div class="row"><button id="presetEco">Preset: ekonomiczny</button><button id="presetSport">Preset: sport</button></div>
+<p class="legend">Suwaki przeliczają cały cykl: przepływ przez okna i zawór obrotowy, przepłukiwanie
+i zwarcie ładunku, dwustopniowe wydzielanie ciepła Wiebego, straty do ścianek, praca indykowana,
+tarcie FMEP, momenty obu wałów z pracy wirtualnej.</p>
+</aside>
+</main>
+<footer>
+Źródła: <a href="https://izoling.pl/old_website_backup/www.izoling.pl/badania/czytaj/engine.html">IZOLING - opis M4+2, patenty 195052 / P-350472 / P-355931</a>.
+Koncepcja: Piotr Mężyk, rozwój z dr. Adamem Ciesiołkiewiczem, Politechnika Śląska. Grafika i kod: autorskie, Antler &amp; Paw Labs, zero kopiowanych assetów.
+</footer>
+<script type="module">
+import { runCycle, geometry, sliderCrank, DEFAULTS } from "./sim.mjs";
+const $ = id => document.getElementById(id);
+let params = { ...DEFAULTS };
+let result = runCycle(params, { stepDeg: 0.5 });
+let deg = 330, playing = true, slow = 1, last = performance.now();
+const particles = Array.from({length: 260}, () => ({x: Math.random(), y: Math.random(), vx:0, vy:0, life: Math.random()}));
+function readControls(){
+  for (const id of ["rpm2","boostBar","lambda","ignitionBtdc","alphaDeg","k","clearanceMm"]) {
+    params[id] = parseFloat($(id).value);
+    $("v-"+id).textContent = $(id).value;
+  }
+  params.fuel = $("fuel").value; params.hcci = $("hcci").checked;
+  result = runCycle(params, { stepDeg: 0.5 });
+  renderStats();
+}
+function renderStats(){
+  const s = result.summary;
+  const items = [
+    ["Stopień sprężania", s.cr.toFixed(1)+" : 1"], ["Pojemność modułu", s.displacementCc.toFixed(0)+" cm3"],
+    ["p max", s.pmaxBar.toFixed(0)+" bar"], ["T max", s.tmaxK.toFixed(0)+" K"],
+    ["IMEP", s.imepBar.toFixed(1)+" bar"], ["Moc netto (model)", s.netPowerKw.toFixed(1)+" kW / "+(s.netPowerKw*1.36).toFixed(0)+" KM"],
+    ["Moment netto", s.netTorqueNm.toFixed(0)+" Nm"], ["Sprawność netto (model)", (100*s.etaNet).toFixed(1)+"%"],
+    ["BSFC (model)", isFinite(s.bsfcGKwh)? s.bsfcGKwh.toFixed(0)+" g/kWh" : "-"],
+    ["Wał 4-suwu", s.rpm4+" obr/min"], ["Śr. prędkość tłoka 2/4", s.meanPistonSpeed2.toFixed(1)+" / "+s.meanPistonSpeed4.toFixed(1)+" m/s"],
+    ["Zwarcie ładunku", s.scavengingShortCircuitPct.toFixed(0)+"% dolotu"],
+  ];
+  $("stats").innerHTML = items.map(([a,b])=>`<div class="stat"><small>${a}</small><strong>${b}</strong></div>`).join("");
+}
+for (const id of ["rpm2","boostBar","lambda","ignitionBtdc","alphaDeg","k","clearanceMm","fuel","hcci"])
+  $(id).addEventListener("input", readControls);
+$("play").onclick = () => { playing = !playing; $("play").textContent = playing ? "Pauza" : "Start"; };
+$("slow").onclick = () => { slow = slow === 1 ? 20 : 1; $("slow").textContent = slow === 1 ? "Slow-mo x20" : "Normalna prędkość"; };
+$("step").onclick = () => { deg = (deg + 5) % 360; };
+$("presetEco").onclick = () => setPreset({rpm2:1800,boostBar:1.2,lambda:1.35,alphaDeg:30,clearanceMm:22,ignitionBtdc:18});
+$("presetSport").onclick = () => setPreset({rpm2:6000,boostBar:2.2,lambda:0.9,alphaDeg:52,clearanceMm:16,ignitionBtdc:10});
+function setPreset(p){ for (const [k,v] of Object.entries(p)) $(k).value = v; readControls(); }
+function traceAt(d){
+  const t = result.trace; let best = t[0];
+  for (const x of t) if (Math.abs(x.deg-d) < Math.abs(best.deg-d)) best = x;
+  return best;
+}
+function drawEngine(){
+  const c = $("engine"), x = c.getContext("2d"), W = c.width, H = c.height;
+  const tr = traceAt(deg), g = geometry(params, deg*Math.PI/180);
+  x.clearRect(0,0,W,H);
+  const grad = x.createLinearGradient(0,0,0,H); grad.addColorStop(0,"#1c2330"); grad.addColorStop(1,"#0d1117");
+  x.fillStyle = grad; x.fillRect(0,0,W,H);
+  // layout: bore axis y, scale mm->px
+  const cy = 215, borePx = 190, scale = 2.55;
+  const leftCrankX = 205, rightCrankX = W-205;
+  const pinL = leftCrankX + g.f2*1000*scale*0.62;
+  const pinR = rightCrankX - g.f4*1000*scale*0.62;
+  const crownL = pinL + 52, crownR = pinR - 52;
+  // block
+  x.fillStyle = "#2b3442"; x.strokeStyle = "#57606a"; x.lineWidth = 2;
+  roundRect(x, 90, cy-borePx/2-34, W-180, borePx+68, 18); x.fill(); x.stroke();
+  // cylinder bore
+  const boreGrad = x.createLinearGradient(0,cy-borePx/2,0,cy+borePx/2);
+  boreGrad.addColorStop(0,"#454f5e"); boreGrad.addColorStop(.5,"#79858f"); boreGrad.addColorStop(1,"#333c48");
+  x.fillStyle = boreGrad; x.fillRect(120, cy-borePx/2, W-240, borePx);
+  // chamber gas colour by T / burned / fresh
+  const heat = Math.min(1, Math.max(0,(tr.T-350)/1900));
+  const gas = x.createLinearGradient(crownL,0,crownR,0);
+  gas.addColorStop(0, `rgba(${70+heat*185},${120-heat*40},${200-heat*170},0.88)`);
+  gas.addColorStop(1, `rgba(${90+heat*165},${90-heat*20},${190-heat*160},0.88)`);
+  x.fillStyle = gas; x.fillRect(crownL, cy-borePx/2+4, Math.max(2,crownR-crownL), borePx-8);
+  // particles inside chamber
+  for (const p of particles) {
+    p.life -= 0.008; if (p.life < 0) { p.x = Math.random(); p.y = Math.random(); p.life = 0.5+Math.random(); }
+    const px = crownL + p.x*Math.max(4,crownR-crownL), py = cy-borePx/2+12+p.y*(borePx-24);
+    const flame = tr.burned > 0.02 && tr.burned < 0.98;
+    x.fillStyle = flame && Math.random()<0.6 ? "rgba(255,150,40,.9)" : tr.fresh>0.5 ? "rgba(120,190,255,.75)" : "rgba(190,190,190,.6)";
+    x.beginPath(); x.arc(px,py, flame?3.2:2.2, 0, 7); x.fill();
+  }
+  // exhaust ports (left, bottom/top) + flow
+  port(x, 130, cy-borePx/2-30, tr.exhOpen, "okna wydechowe");
+  port(x, crownL-70, cy+borePx/2+6, tr.exhOpen, "");
+  // intake rotary valve (right side manifold)
+  x.fillStyle = "#243447"; roundRect(x, crownR-10, cy-borePx/2-86, 150, 44, 10); x.fill(); x.stroke();
+  x.fillStyle = "#58a6ff"; x.font = "14px system-ui";
+  x.fillText("zawór obrotowy + sprężarka "+params.boostBar.toFixed(2)+" bar", crownR-8, cy-borePx/2-92);
+  if (tr.intOpen > 0.05) { x.strokeStyle="rgba(88,166,255,.9)"; x.lineWidth=4;
+    x.beginPath(); x.moveTo(crownR+60, cy-borePx/2-42); x.lineTo((crownL+crownR)/2, cy-40); x.stroke(); }
+  // ring head + plugs + injector
+  const mid = (crownL+crownR)/2;
+  x.fillStyle = "#6e4a2f"; roundRect(x, mid-86, cy-borePx/2-58, 172, 52, 12); x.fill(); x.stroke();
+  x.fillStyle = "#e6edf3"; x.font = "bold 14px system-ui"; x.fillText("głowica-pierścień", mid-58, cy-borePx/2-66);
+  for (const dx of [-48, 48]) { // spark plugs
+    x.strokeStyle="#d8dee4"; x.lineWidth=5; x.beginPath(); x.moveTo(mid+dx, cy-borePx/2-56); x.lineTo(mid+dx, cy-borePx/2+16); x.stroke();
+    if (tr.burned>0 && tr.burned<0.25) { x.strokeStyle="#ffe45e"; x.lineWidth=2;
+      x.beginPath(); x.moveTo(mid+dx,cy-borePx/2+16); x.lineTo(mid+dx-8,cy-borePx/2+34); x.lineTo(mid+dx+7,cy-borePx/2+44); x.stroke(); }
+  }
+  x.strokeStyle="#f0883e"; x.lineWidth=6; x.beginPath(); x.moveTo(mid,cy-borePx/2-58); x.lineTo(mid,cy-borePx/2+10); x.stroke();
+  x.fillStyle="#f0883e"; x.font="13px system-ui"; x.fillText("wtrysk", mid+10, cy-borePx/2-40);
+  // pistons
+  piston(x, pinL, cy, borePx, 1, "2-SUW");
+  piston(x, pinR, cy, borePx, -1, "4-SUW");
+  // rods + cranks
+  crank(x, leftCrankX, cy+150, deg, pinL, cy, "#58a6ff", "wał 2-suwu "+params.rpm2+" obr/min");
+  crank(x, rightCrankX, cy+150, tr.theta4Deg, pinR, cy, "#3fb950", "wał 4-suwu "+(params.rpm2*2)+" obr/min");
+  // 2:1 gear link
+  x.strokeStyle="rgba(240,136,62,.65)"; x.setLineDash([8,7]); x.lineWidth=3;
+  x.beginPath(); x.moveTo(leftCrankX,cy+150); x.lineTo(rightCrankX,cy+150); x.stroke(); x.setLineDash([]);
+  x.fillStyle="#f0883e"; x.font="bold 15px system-ui"; x.fillText("przekładnia synchronizująca 2:1, alfa="+params.alphaDeg+"°", W/2-150, cy+205);
+  $("phase").textContent = phasePl(tr.phase);
+  $("angles").textContent = `theta2=${deg.toFixed(0)}°  theta4=${tr.theta4Deg.toFixed(0)}°  p=${tr.pBar.toFixed(1)} bar  T=${tr.T.toFixed(0)} K  V=${tr.volumeCc.toFixed(0)} cm3`;
+  function port(x,px,py,open,label){
+    x.fillStyle = open>0.05 ? "#8a5a33" : "#222"; roundRect(x,px,py,86,24,6); x.fill(); x.stroke();
+    if (label){ x.fillStyle="#e6edf3"; x.font="13px system-ui"; x.fillText(label,px-8,py-8); }
+    if (open>0.05){ x.fillStyle="rgba(190,190,190,.55)";
+      for(let i=0;i<7;i++){ x.beginPath(); x.arc(px+10+Math.random()*70, py+(py<cy?-14-Math.random()*26:38+Math.random()*26), 4+Math.random()*6,0,7); x.fill(); } }
+  }
+  function piston(x,pinX,cy,borePx,dir,label){
+    const w=104, x0 = dir>0 ? pinX-52 : pinX-52;
+    const pg = x.createLinearGradient(0,cy-borePx/2,0,cy+borePx/2);
+    pg.addColorStop(0,"#9aa7b4"); pg.addColorStop(.5,"#d5dde6"); pg.addColorStop(1,"#77828f");
+    x.fillStyle=pg; roundRect(x,x0,cy-borePx/2+5,w,borePx-10,10); x.fill(); x.stroke();
+    x.strokeStyle="#3a434e"; x.lineWidth=4;
+    for (const off of [14,28,42]) { const rx = dir>0 ? x0+w-off : x0+off;
+      x.beginPath(); x.moveTo(rx,cy-borePx/2+10); x.lineTo(rx,cy+borePx/2-10); x.stroke(); }
+    x.fillStyle="#1c2330"; x.font="bold 17px system-ui"; x.fillText(label,x0+18,cy-58);
+    x.fillStyle="#30363d"; x.beginPath(); x.arc(pinX,cy,13,0,7); x.fill(); x.stroke();
+  }
+  function crank(x,cx,cy2,angDeg,pinX,pinY,color,label){
+    const r=52, a=angDeg*Math.PI/180;
+    x.strokeStyle=color; x.lineWidth=3; x.beginPath(); x.arc(cx,cy2,r+16,0,7); x.stroke();
+    const jx=cx+Math.sin(a)*r, jy=cy2-Math.cos(a)*r;
+    x.strokeStyle="#d5dde6"; x.lineWidth=9; x.beginPath(); x.moveTo(pinX,pinY); x.lineTo(jx,jy); x.stroke();
+    x.strokeStyle=color; x.lineWidth=11; x.beginPath(); x.moveTo(cx,cy2); x.lineTo(jx,jy); x.stroke();
+    x.fillStyle="#57606a"; x.beginPath(); x.arc(cx,cy2,17,0,7); x.fill();
+    x.fillStyle=color; x.font="bold 14px system-ui"; x.fillText(label,cx-78,cy2+92);
+  }
+}
+function roundRect(x,a,b,w,h,r){ x.beginPath(); x.roundRect(a,b,w,h,r); }
+function phasePl(p){ return {"exhaust":"Wydech","scavenging":"Przepłukiwanie","filling (boost)":"Napełnianie pod ciśnieniem",
+ "compression":"Sprężanie","combustion":"Spalanie dwustopniowe","combustion + expansion":"Spalanie + rozprężanie","expansion":"Rozprężanie"}[p]||p; }
+function chart(id, series, xlabel, ylabel){
+  const c=$(id), x=c.getContext("2d"), W=c.width, H=c.height, pad=44;
+  x.clearRect(0,0,W,H); x.strokeStyle="#30363d"; x.strokeRect(pad,12,W-pad-12,H-pad-12);
+  let xmin=1e18,xmax=-1e18,ymin=1e18,ymax=-1e18;
+  for (const s of series) for (const [a,b] of s.pts){ xmin=Math.min(xmin,a);xmax=Math.max(xmax,a);ymin=Math.min(ymin,b);ymax=Math.max(ymax,b); }
+  if (ymin>0) ymin=0;
+  const X=v=>pad+(v-xmin)/(xmax-xmin)*(W-pad-24), Y=v=>H-pad-(v-ymin)/(ymax-ymin)*(H-pad-24);
+  x.fillStyle="#8b949e"; x.font="12px system-ui";
+  x.fillText(xlabel+"  "+xmin.toFixed(0)+" .. "+xmax.toFixed(0), pad, H-10);
+  x.fillText(ylabel+" max "+ymax.toFixed(0), pad, 24);
+  for (const s of series){ x.strokeStyle=s.color; x.lineWidth=2; x.beginPath();
+    s.pts.forEach(([a,b],i)=> i?x.lineTo(X(a),Y(b)):x.moveTo(X(a),Y(b))); x.stroke(); }
+  const tr=traceAt(deg);
+  x.fillStyle="#fff"; x.beginPath();
+  x.arc(X(series[0].cursor(tr)[0]), Y(series[0].cursor(tr)[1]), 5, 0, 7); x.fill();
+}
+function drawCharts(){
+  const t=result.trace;
+  chart("pv",[{color:"#f0883e",pts:t.map(p=>[p.volumeCc,p.pBar]),cursor:p=>[p.volumeCc,p.pBar]}],"V [cm3]","p [bar]");
+  chart("pt",[
+    {color:"#f0883e",pts:t.map(p=>[p.deg,p.pBar]),cursor:p=>[p.deg,p.pBar]},
+    {color:"#58a6ff",pts:t.map(p=>[p.deg,p.tau2/10]),cursor:p=>[p.deg,p.pBar]},
+    {color:"#3fb950",pts:t.map(p=>[p.deg,p.tau4/10]),cursor:p=>[p.deg,p.pBar]},
+  ],"theta2 [°]","p [bar] / moment [Nm/10]");
+}
+function frame(now){
+  const dt=Math.min(0.05,(now-last)/1000); last=now;
+  if (playing) deg=(deg + dt*140*(params.rpm2/3000)/slow)%360; // viewing speed, physics uses real rpm
+  drawEngine(); drawCharts();
+  requestAnimationFrame(frame);
+}
+readControls();
+if (new URLSearchParams(location.search).has("shot")) { deg=338; playing=false; }
+requestAnimationFrame(frame);
+</script></body></html>
