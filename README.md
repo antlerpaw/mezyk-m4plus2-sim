@@ -42,11 +42,15 @@ not confirmed by this model; the default operating point gives roughly
 - Live cross-section with charge particles, p-V diagram, pressure and
   dual-shaft torque chart, phase readout (exhaust, scavenging, filling,
   compression, two-stage combustion, expansion).
+- Reproducible batch analysis: up to 1000 seeded runs with ±5% variation in
+  RPM, boost, and lambda, mean/min/max plus P05/P25/median/P75/P95 summaries,
+  and CSV/JSON downloads. Non-finite metric values are omitted from summary
+  calculations and exported as empty CSV cells / JSON nulls.
 
 ## Run / test
 
 Open `index.html` via any static server (ES modules need http), e.g.
-`python3 -m http.server`. Tests: `node tests/sim.test.mjs` (24 checks).
+`python3 -m http.server`. Tests: `node tests/sim.test.mjs`.
 
 ## Sources
 

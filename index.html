@@ -72,6 +72,12 @@ Lewy tłok: moduł 2-suwowy. Prawy tłok: moduł 4-suwowy, wał 2x szybciej, prz
 <select id="fuel"><option value="petrol">Benzyna 95</option><option value="e85">Etanol E85</option>
 <option value="lpg">LPG</option><option value="hydrogen">Wodór</option><option value="diesel">Diesel</option></select>
 <label><input type="checkbox" id="hcci"> Tryb HCCI (samozapłon, uproszczony próg T/p)</label>
+<hr>
+<label>Seria powtarzalnych prób</label>
+<div class="row"><label style="flex:1">Liczba prób <input id="batchCount" type="number" min="1" max="1000" value="25" style="width:100%"></label>
+<label style="flex:1">Ziarno <input id="batchSeed" type="text" value="pex i senis" style="width:100%"></label></div>
+<div class="row"><button id="runBatch">Uruchom serię</button><button id="downloadCsv" disabled>Pobierz CSV</button><button id="downloadJson" disabled>Pobierz JSON</button></div>
+<div class="legend" id="batchStatus" aria-live="polite">Seria obejmuje zmiany ±5% prędkości, doładowania i lambdy.</div>
 <div class="row"><button id="presetEco">Preset: ekonomiczny</button><button id="presetSport">Preset: sport</button></div>
 <p class="legend">Suwaki przeliczają cały cykl: przepływ przez okna i zawór obrotowy, przepłukiwanie
 i zwarcie ładunku, dwustopniowe wydzielanie ciepła Wiebego, straty do ścianek, praca indykowana,
@@ -84,9 +90,11 @@ Koncepcja: Piotr Mężyk, rozwój z dr. Adamem Ciesiołkiewiczem, Politechnika �
 </footer>
 <script type="module">
 import { runCycle, geometry, sliderCrank, DEFAULTS } from "./sim.mjs";
+import { runBatch, exportCsv, exportJson } from "./stats.mjs";
 const $ = id => document.getElementById(id);
 let params = { ...DEFAULTS };
 let result = runCycle(params, { stepDeg: 0.5 });
+let batchResult = null;
 let deg = 330, playing = true, slow = 1, last = performance.now();
 const particles = Array.from({length: 260}, () => ({x: Math.random(), y: Math.random(), vx:0, vy:0, life: Math.random()}));
 function readControls(){
@@ -120,6 +128,22 @@ $("step").onclick = () => { deg = (deg + 5) % 360; };
 $("presetEco").onclick = () => setPreset({rpm2:1800,boostBar:1.2,lambda:1.35,alphaDeg:30,clearanceMm:22,ignitionBtdc:18});
 $("presetSport").onclick = () => setPreset({rpm2:6000,boostBar:2.2,lambda:0.9,alphaDeg:52,clearanceMm:16,ignitionBtdc:10});
 function setPreset(p){ for (const [k,v] of Object.entries(p)) $(k).value = v; readControls(); }
+function download(name, content, type){
+  const url = URL.createObjectURL(new Blob([content], {type}));
+  const a = document.createElement("a"); a.href = url; a.download = name; a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+$("runBatch").onclick = () => {
+  const count = Math.min(1000, Math.max(1, Math.trunc(Number($("batchCount").value) || 25)));
+  $("batchCount").value = count;
+  batchResult = runBatch(params, { count, seed: $("batchSeed").value, spread: 0.05, stepDeg: 1 });
+  const power = batchResult.summary.netPowerKw;
+  const fmt = value => Number.isFinite(value) ? value.toFixed(1) : "—";
+  $("batchStatus").textContent = `Moc netto: średnia ${fmt(power.mean)} kW, zakres ${fmt(power.min)}–${fmt(power.max)} kW, P05–P95 ${fmt(power.p05)}–${fmt(power.p95)} kW (${batchResult.count} prób, ziarno ${batchResult.seed}).`;
+  $("downloadCsv").disabled = false; $("downloadJson").disabled = false;
+};
+$("downloadCsv").onclick = () => { if (batchResult) download("m4plus2-results.csv", exportCsv(batchResult), "text/csv;charset=utf-8"); };
+$("downloadJson").onclick = () => { if (batchResult) download("m4plus2-results.json", exportJson(batchResult), "application/json;charset=utf-8"); };
 function traceAt(d){
   const t = result.trace; let best = t[0];
   for (const x of t) if (Math.abs(x.deg-d) < Math.abs(best.deg-d)) best = x;

@@ -1,5 +1,6 @@
 import assert from "node:assert";
 import { sliderCrank, geometry, volumeRange, runCycle, normalizeParams, DEFAULTS } from "../sim.mjs";
+import { runBatch, summarize, exportCsv, exportJson } from "../stats.mjs";
 let n = 0; const ok = (c, m) => { assert.ok(c, m); n++; };
 // exact slider-crank at TDC/BDC
 ok(Math.abs(sliderCrank(0, 0.043, 0.14) - 0.183) < 1e-9, "TDC reach");
@@ -72,3 +73,21 @@ ok(negativeStep.trace.length === runCycle(DEFAULTS).trace.length, "negative step
 ok(nanStep.trace.length === runCycle(DEFAULTS).trace.length, "NaN step uses safe default");
 ok(hugeStep.trace.length === 13, "huge step is capped");
 ok(runCycle(DEFAULTS, { stepDeg: 1 }).trace.length === 361, "regular step resolution retained");
+
+const stats = summarize([1, 2, 3, 4, 100, Infinity, NaN]);
+ok(stats.count === 5 && stats.mean === 22, "summary excludes non-finite values");
+ok(stats.min === 1 && stats.max === 100 && stats.median === 3, "summary order statistics");
+ok(stats.p25 === 2 && stats.p75 === 4 && Math.abs(stats.p05 - 1.2) < 1e-12 && Math.abs(stats.p95 - 80.8) < 1e-12, "linear-interpolated percentiles");
+ok(summarize([Infinity, NaN]).mean === null && summarize([]).count === 0, "empty finite sample uses null stats");
+const batchA = runBatch(DEFAULTS, { count: 3, seed: "repeat", stepDeg: 30 });
+const batchB = runBatch(DEFAULTS, { count: 3, seed: "repeat", stepDeg: 30 });
+const batchC = runBatch(DEFAULTS, { count: 3, seed: "different", stepDeg: 30 });
+ok(JSON.stringify(batchA) === JSON.stringify(batchB), "seeded batch reproducible byte for byte");
+ok(batchA.results.some((row, i) => row.rpm2 !== batchC.results[i].rpm2), "different seed changes generated inputs");
+ok(batchA.results.length === 3 && batchA.summary.netPowerKw.count === 3, "batch result rows and summary counts");
+ok(runBatch(DEFAULTS, { count: 0, seed: NaN, spread: Infinity, stepDeg: 30 }).count === 1, "batch option bounds and fallbacks");
+ok(runBatch(DEFAULTS, { count: 1e9, seed: 1, spread: 99, stepDeg: 30 }).count === 1000, "batch count capped");
+const csv = exportCsv({ results: [{ run: 1, seed: 'a,"b', rpm2: Infinity, netPowerKw: 12 }] });
+ok(csv.includes('"a,""b"') && csv.includes(",,12") && csv.endsWith("\r\n"), "CSV escapes text and blanks non-finite values");
+const json = exportJson({ seed: 1, results: [{ value: Infinity, other: NaN }], summary: {} });
+ok(json.includes('"value": null') && json.includes('"other": null'), "JSON export converts non-finite values to null");
