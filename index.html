@@ -100,14 +100,15 @@ function readControls(){
 }
 function renderStats(){
   const s = result.summary;
+  const fmt = (value, digits=1) => Number.isFinite(value) ? value.toFixed(digits) : "—";
   const items = [
-    ["Stopień sprężania", s.cr.toFixed(1)+" : 1"], ["Pojemność modułu", s.displacementCc.toFixed(0)+" cm3"],
-    ["p max", s.pmaxBar.toFixed(0)+" bar"], ["T max", s.tmaxK.toFixed(0)+" K"],
-    ["IMEP", s.imepBar.toFixed(1)+" bar"], ["Moc netto (model)", s.netPowerKw.toFixed(1)+" kW / "+(s.netPowerKw*1.36).toFixed(0)+" KM"],
-    ["Moment netto", s.netTorqueNm.toFixed(0)+" Nm"], ["Sprawność netto (model)", (100*s.etaNet).toFixed(1)+"%"],
-    ["BSFC (model)", isFinite(s.bsfcGKwh)? s.bsfcGKwh.toFixed(0)+" g/kWh" : "-"],
-    ["Wał 4-suwu", s.rpm4+" obr/min"], ["Śr. prędkość tłoka 2/4", s.meanPistonSpeed2.toFixed(1)+" / "+s.meanPistonSpeed4.toFixed(1)+" m/s"],
-    ["Zwarcie ładunku", s.scavengingShortCircuitPct.toFixed(0)+"% dolotu"],
+    ["Stopień sprężania", fmt(s.cr)+" : 1"], ["Pojemność modułu", fmt(s.displacementCc,0)+" cm3"],
+    ["p max", fmt(s.pmaxBar,0)+" bar"], ["T max", fmt(s.tmaxK,0)+" K"],
+    ["IMEP", fmt(s.imepBar)+" bar"], ["Moc netto (model)", fmt(s.netPowerKw)+" kW / "+fmt(s.netPowerKw*1.36,0)+" KM"],
+    ["Moment netto", fmt(s.netTorqueNm,0)+" Nm"], ["Sprawność netto (model)", fmt(100*s.etaNet)+"%"],
+    ["BSFC (model)", Number.isFinite(s.bsfcGKwh)? fmt(s.bsfcGKwh,0)+" g/kWh" : "-"],
+    ["Wał 4-suwu", fmt(s.rpm4,0)+" obr/min"], ["Śr. prędkość tłoka 2/4", fmt(s.meanPistonSpeed2)+" / "+fmt(s.meanPistonSpeed4)+" m/s"],
+    ["Zwarcie ładunku", fmt(s.scavengingShortCircuitPct,0)+"% dolotu"],
   ];
   $("stats").innerHTML = items.map(([a,b])=>`<div class="stat"><small>${a}</small><strong>${b}</strong></div>`).join("");
 }
@@ -225,10 +226,12 @@ function chart(id, series, xlabel, ylabel){
   let xmin=1e18,xmax=-1e18,ymin=1e18,ymax=-1e18;
   for (const s of series) for (const [a,b] of s.pts){ xmin=Math.min(xmin,a);xmax=Math.max(xmax,a);ymin=Math.min(ymin,b);ymax=Math.max(ymax,b); }
   if (ymin>0) ymin=0;
-  const X=v=>pad+(v-xmin)/(xmax-xmin)*(W-pad-24), Y=v=>H-pad-(v-ymin)/(ymax-ymin)*(H-pad-24);
+  const xspan=xmax-xmin || 1, yspan=ymax-ymin || 1;
+  const X=v=>pad+(v-xmin)/xspan*(W-pad-24), Y=v=>H-pad-(v-ymin)/yspan*(H-pad-24);
   x.fillStyle="#8b949e"; x.font="12px system-ui";
-  x.fillText(xlabel+"  "+xmin.toFixed(0)+" .. "+xmax.toFixed(0), pad, H-10);
-  x.fillText(ylabel+" max "+ymax.toFixed(0), pad, 24);
+  const fmtAxis=v=>Number.isFinite(v)?v.toFixed(0):"—";
+  x.fillText(xlabel+"  "+fmtAxis(xmin)+" .. "+fmtAxis(xmax), pad, H-10);
+  x.fillText(ylabel+" max "+fmtAxis(ymax), pad, 24);
   for (const s of series){ x.strokeStyle=s.color; x.lineWidth=2; x.beginPath();
     s.pts.forEach(([a,b],i)=> i?x.lineTo(X(a),Y(b)):x.moveTo(X(a),Y(b))); x.stroke(); }
   const tr=traceAt(deg);

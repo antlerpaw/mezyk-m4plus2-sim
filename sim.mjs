@@ -22,12 +22,42 @@ export const DEFAULTS = {
   wallTempK: 450, ambientBar: 1.013, ambientK: 293,
 };
 const D2R = Math.PI / 180;
+const LIMITS = {
+  boreMm: [20, 500], stroke2Mm: [20, 500], k: [0.51, 0.99],
+  rod2Mm: [20, 2000], rod4Mm: [20, 2000], alphaDeg: [-180, 180],
+  clearanceMm: [1, 500], rpm2: [1, 20000], boostBar: [0.1, 20],
+  lambda: [0.1, 10], ignitionBtdc: [-360, 360], intakeOpenDeg: [0, 360],
+  intakeCloseDeg: [0, 360], exhaustPortMm: [0.1, 500], wallTempK: [100, 2000],
+  ambientBar: [0.1, 20], ambientK: [100, 2000],
+};
+function finiteNumber(value, fallback, min, max) {
+  const n = typeof value === "number" ? value : Number(value);
+  return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : fallback;
+}
+export function normalizeParams(input = {}) {
+  const source = input && typeof input === "object" && !Array.isArray(input) ? input : {};
+  const p = { ...DEFAULTS };
+  for (const [key, [min, max]] of Object.entries(LIMITS)) p[key] = finiteNumber(source[key], DEFAULTS[key], min, max);
+  p.fuel = Object.hasOwn(FUELS, source.fuel) ? source.fuel : DEFAULTS.fuel;
+  p.hcci = typeof source.hcci === "boolean" ? source.hcci : DEFAULTS.hcci;
+  return p;
+}
+function normalizeStep(value) {
+  const step = typeof value === "number" ? value : Number(value);
+  if (!Number.isFinite(step) || step <= 0) return 0.5;
+  return Math.min(30, Math.max(0.05, step));
+}
 // Exact slider-crank: pin distance from crank centre toward chamber.
 export function sliderCrank(theta, r, L) {
+  theta = finiteNumber(theta, 0, -1e12, 1e12);
+  r = finiteNumber(r, 0, 0, 1e6);
+  L = finiteNumber(L, 0, r, 1e6);
   const s = r * Math.sin(theta);
   return r * Math.cos(theta) + Math.sqrt(Math.max(1e-9, L * L - s * s));
 }
 export function geometry(p, theta2) {
+  p = normalizeParams(p);
+  theta2 = finiteNumber(theta2, 0, -1e12, 1e12);
   const r2 = p.stroke2Mm / 2000, r4 = (p.k * p.stroke2Mm) / 2000;
   const L2 = p.rod2Mm / 1000, L4 = p.rod4Mm / 1000;
   const theta4 = 2 * theta2 + p.alphaDeg * D2R;
@@ -41,6 +71,7 @@ export function geometry(p, theta2) {
   return { theta4, f2, f4, len, area, volume: area * Math.max(0.002, len) + ringVol, r2, r4, L2, L4 };
 }
 export function volumeRange(p) {
+  p = normalizeParams(p);
   let vmin = 1e9, vmax = 0, tmin = 0;
   for (let d = 0; d < 360; d += 0.25) {
     const v = geometry(p, d * D2R).volume;
@@ -53,9 +84,9 @@ function wiebe(x, a, m) { return x <= 0 ? 0 : x >= 1 ? 1 : 1 - Math.exp(-a * x *
 // One full cycle (360 deg of 2-stroke shaft = 720 deg of 4-stroke shaft),
 // integrated in crank angle. Returns trace + summary. Deterministic.
 export function runCycle(pIn, opts = {}) {
-  const p = { ...DEFAULTS, ...pIn };
+  const p = normalizeParams(pIn);
   const fuel = FUELS[p.fuel] || FUELS.petrol;
-  const stepDeg = opts.stepDeg || 0.5;
+  const stepDeg = normalizeStep(opts && opts.stepDeg);
   const vr = volumeRange(p);
   const omega = p.rpm2 * 2 * Math.PI / 60; // rad/s, 2-stroke shaft
   const R = 287, gamma = 1.35, cv = R / (gamma - 1), cp = gamma * cv;

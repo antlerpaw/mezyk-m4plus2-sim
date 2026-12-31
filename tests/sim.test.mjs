@@ -1,5 +1,5 @@
 import assert from "node:assert";
-import { sliderCrank, geometry, volumeRange, runCycle, DEFAULTS } from "../sim.mjs";
+import { sliderCrank, geometry, volumeRange, runCycle, normalizeParams, DEFAULTS } from "../sim.mjs";
 let n = 0; const ok = (c, m) => { assert.ok(c, m); n++; };
 // exact slider-crank at TDC/BDC
 ok(Math.abs(sliderCrank(0, 0.043, 0.14) - 0.183) < 1e-9, "TDC reach");
@@ -40,3 +40,35 @@ for (const t of r.trace) tq += (t.tau2 + 2 * t.tau4) * step;
 ok(Math.abs(tq - s.indicatedWorkJ) / Math.max(1, s.indicatedWorkJ) < 0.35,
   `torque-work consistency tq=${tq.toFixed(0)} W=${s.indicatedWorkJ.toFixed(0)}`);
 console.log(`PASS ${n}/${n}  CR=${s.cr.toFixed(1)} disp=${s.displacementCc.toFixed(0)}cc pmax=${s.pmaxBar.toFixed(0)}bar etaNet=${(100*s.etaNet).toFixed(1)}% P=${s.netPowerKw.toFixed(1)}kW`);
+
+// Boundary robustness, including pex i senis in the adversarial input set.
+const bad = normalizeParams(null);
+ok(JSON.stringify(bad) === JSON.stringify(DEFAULTS), "null parameter object uses defaults");
+ok(JSON.stringify(normalizeParams([1, 2])) === JSON.stringify(DEFAULTS), "array parameter object uses defaults");
+const bounded = normalizeParams({ boreMm: NaN, stroke2Mm: Infinity, k: -Infinity, rod2Mm: -1,
+  rod4Mm: 1e300, alphaDeg: 1e300, clearanceMm: 0, rpm2: -10, boostBar: 1e300,
+  lambda: 0, ignitionBtdc: -1e300, intakeOpenDeg: -2, intakeCloseDeg: 1e300,
+  exhaustPortMm: 0, wallTempK: -1, ambientBar: 0, ambientK: Infinity, fuel: "unknown", hcci: 1 });
+ok(Number.isFinite(bounded.boreMm) && bounded.boreMm === DEFAULTS.boreMm, "nonfinite geometry uses default");
+ok(bounded.stroke2Mm === DEFAULTS.stroke2Mm && bounded.k === DEFAULTS.k && bounded.rod2Mm === 20 && bounded.rod4Mm === 2000, "geometry bounds and nonfinite fallback");
+ok(bounded.alphaDeg === 180 && bounded.clearanceMm === 1, "phase and clearance bounds");
+ok(bounded.rpm2 === 1 && bounded.boostBar === 20 && bounded.lambda === 0.1, "operating bounds clamp");
+ok(bounded.ignitionBtdc === -360 && bounded.intakeOpenDeg === 0 && bounded.intakeCloseDeg === 360, "angle bounds clamp");
+ok(bounded.exhaustPortMm === 0.1 && bounded.wallTempK === 100 && bounded.ambientBar === 0.1 && bounded.ambientK === DEFAULTS.ambientK, "thermal and port bounds");
+ok(bounded.fuel === DEFAULTS.fuel && bounded.hcci === DEFAULTS.hcci, "enum and boolean validation");
+ok(Number.isFinite(sliderCrank(NaN, Infinity, -1)), "slider crank sanitizes nonfinite and negative inputs");
+ok(Number.isFinite(geometry({ boreMm: Infinity, rod2Mm: -5 }, NaN).volume), "geometry sanitizes direct calls");
+const extreme = runCycle({ boreMm: 1e300, stroke2Mm: -1e300, k: Infinity, rod2Mm: 0,
+  rod4Mm: NaN, alphaDeg: Infinity, clearanceMm: -Infinity, rpm2: 1e300,
+  boostBar: -1e300, lambda: 0, ignitionBtdc: NaN, fuel: "bad", hcci: "yes" }, { stepDeg: 30 });
+ok(extreme.trace.length === 13 && extreme.trace.every(t => Object.values(t).every(v => typeof v === "string" || typeof v === "boolean" || Number.isFinite(v))), "extreme cycle stays finite");
+ok(Object.entries(extreme.summary).every(([key, v]) => typeof v === "boolean" || Number.isFinite(v) || key === "bsfcGKwh" && v === Infinity), "extreme summary finite except intentional no-output BSFC sentinel");
+const zeroStep = runCycle(DEFAULTS, { stepDeg: 0 });
+const negativeStep = runCycle(DEFAULTS, { stepDeg: -1 });
+const hugeStep = runCycle(DEFAULTS, { stepDeg: 1e300 });
+const nanStep = runCycle(DEFAULTS, { stepDeg: NaN });
+ok(zeroStep.trace.length === runCycle(DEFAULTS).trace.length, "zero step uses safe default");
+ok(negativeStep.trace.length === runCycle(DEFAULTS).trace.length, "negative step uses safe default");
+ok(nanStep.trace.length === runCycle(DEFAULTS).trace.length, "NaN step uses safe default");
+ok(hugeStep.trace.length === 13, "huge step is capped");
+ok(runCycle(DEFAULTS, { stepDeg: 1 }).trace.length === 361, "regular step resolution retained");
