@@ -1,6 +1,6 @@
 import assert from "node:assert";
 import { sliderCrank, geometry, volumeRange, runCycle, normalizeParams, DEFAULTS } from "../sim.mjs";
-import { runBatch, summarize, exportCsv, exportJson } from "../stats.mjs";
+import { runBatch, summarize, exportCsv, exportJson, compareBatches, exportComparisonMarkdown } from "../stats.mjs";
 let n = 0; const ok = (c, m) => { assert.ok(c, m); n++; };
 // exact slider-crank at TDC/BDC
 ok(Math.abs(sliderCrank(0, 0.043, 0.14) - 0.183) < 1e-9, "TDC reach");
@@ -40,7 +40,6 @@ let tq = 0; const step = 0.5 * Math.PI / 180;
 for (const t of r.trace) tq += (t.tau2 + 2 * t.tau4) * step;
 ok(Math.abs(tq - s.indicatedWorkJ) / Math.max(1, s.indicatedWorkJ) < 0.35,
   `torque-work consistency tq=${tq.toFixed(0)} W=${s.indicatedWorkJ.toFixed(0)}`);
-console.log(`PASS ${n}/${n}  CR=${s.cr.toFixed(1)} disp=${s.displacementCc.toFixed(0)}cc pmax=${s.pmaxBar.toFixed(0)}bar etaNet=${(100*s.etaNet).toFixed(1)}% P=${s.netPowerKw.toFixed(1)}kW`);
 
 // Boundary robustness, including pex i senis in the adversarial input set.
 const bad = normalizeParams(null);
@@ -91,3 +90,24 @@ const csv = exportCsv({ results: [{ run: 1, seed: 'a,"b', rpm2: Infinity, netPow
 ok(csv.includes('"a,""b"') && csv.includes(",,12") && csv.endsWith("\r\n"), "CSV escapes text and blanks non-finite values");
 const json = exportJson({ seed: 1, results: [{ value: Infinity, other: NaN }], summary: {} });
 ok(json.includes('"value": null') && json.includes('"other": null'), "JSON export converts non-finite values to null");
+const compareA = { seed: 42, results: [
+  { netPowerKw: 10, etaNet: 0.2, bsfcGKwh: 300 },
+  { netPowerKw: 20, etaNet: 0.3, bsfcGKwh: 250 },
+  { netPowerKw: 30, etaNet: 0.4, bsfcGKwh: Infinity },
+] };
+const compareB = { seed: 42, results: [
+  { netPowerKw: 12, etaNet: 0.22, bsfcGKwh: 290 },
+  { netPowerKw: 23, etaNet: 0.31, bsfcGKwh: 240 },
+  { netPowerKw: 35, etaNet: 0.45, bsfcGKwh: 230 },
+] };
+const comparison = compareBatches(compareA, compareB, { iterations: 500, confidence: 0.9 });
+ok(comparison.pairedCount === 3 && comparison.metrics.netPowerKw.mean === 10 / 3, "paired B−A mean difference");
+ok(comparison.metrics.netPowerKw.ciLow <= comparison.metrics.netPowerKw.mean && comparison.metrics.netPowerKw.ciHigh >= comparison.metrics.netPowerKw.mean, "bootstrap interval brackets stable paired mean");
+ok(comparison.metrics.bsfcGKwh.count === 2 && comparison.metrics.bsfcGKwh.mean === -10, "non-finite metric pairs are omitted independently");
+ok(JSON.stringify(comparison) === JSON.stringify(compareBatches(compareA, compareB, { iterations: 500, confidence: 0.9 })), "comparison bootstrap reproducible");
+ok(comparison.metrics.netPowerKw.ciLevel === 0.9 && comparison.iterations === 500, "comparison reports interval settings");
+const report = exportComparisonMarkdown(comparison, { a: "Seria A", b: "B|bez nowych linii\n" });
+ok(report.includes("B − A") && report.includes("netPowerKw") && !report.includes("|bez nowych linii"), "Markdown report explains delta and sanitizes labels");
+const emptyComparison = compareBatches({ results: [] }, { results: [{ netPowerKw: 1 }] }, { iterations: 1 });
+ok(emptyComparison.pairedCount === 0 && emptyComparison.metrics.netPowerKw.ciLow === null, "empty comparison has explicit null interval");
+console.log(`PASS ${n}/${n}  CR=${s.cr.toFixed(1)} disp=${s.displacementCc.toFixed(0)}cc pmax=${s.pmaxBar.toFixed(0)}bar etaNet=${(100*s.etaNet).toFixed(1)}% P=${s.netPowerKw.toFixed(1)}kW`);

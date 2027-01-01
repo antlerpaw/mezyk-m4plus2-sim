@@ -46,6 +46,10 @@ not confirmed by this model; the default operating point gives roughly
   RPM, boost, and lambda, mean/min/max plus P05/P25/median/P75/P95 summaries,
   and CSV/JSON downloads. Non-finite metric values are omitted from summary
   calculations and exported as empty CSV cells / JSON nulls.
+- A/B scenario comparison uses aligned seeded variations and reports paired
+  B−A differences for each metric, with deterministic bootstrap confidence
+  intervals and Markdown/JSON report downloads. These intervals describe the
+  model's run-to-run variability, not experimental accuracy.
 
 ## Run / test
 

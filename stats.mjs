@@ -79,4 +79,49 @@ export function exportJson(batch) {
     typeof value === "number" && !Number.isFinite(value) ? null : value, 2);
 }
 
+// Compare two scenarios using aligned run numbers as paired observations.
+// Bootstrap intervals describe simulation variability, not model accuracy.
+export function compareBatches(batchA, batchB, options = {}) {
+  const iterations = integer(options.iterations, 4000, 200, 50000);
+  const confidence = Number.isFinite(Number(options.confidence))
+    ? Math.min(0.99, Math.max(0.5, Number(options.confidence))) : 0.95;
+  const pairs = Math.min(batchA?.results?.length ?? 0, batchB?.results?.length ?? 0);
+  const seed = seedNumber(options.seed ?? `${batchA?.seed ?? 1}:${batchB?.seed ?? 1}:compare`);
+  const random = mulberry32(seed);
+  const metrics = {};
+  for (const metric of METRICS) {
+    const deltas = [];
+    for (let i = 0; i < pairs; i++) {
+      const a = batchA.results[i]?.[metric], b = batchB.results[i]?.[metric];
+      if (Number.isFinite(a) && Number.isFinite(b)) deltas.push(b - a);
+    }
+    const sample = summarize(deltas);
+    const bootMeans = [];
+    if (deltas.length) {
+      for (let iteration = 0; iteration < iterations; iteration++) {
+        let sum = 0;
+        for (let j = 0; j < deltas.length; j++) sum += deltas[Math.floor(random() * deltas.length)];
+        bootMeans.push(sum / deltas.length);
+      }
+      bootMeans.sort((a, b) => a - b);
+    }
+    const tail = (1 - confidence) / 2;
+    metrics[metric] = { ...sample, ciLevel: confidence,
+      ciLow: percentile(bootMeans, tail), ciHigh: percentile(bootMeans, 1 - tail) };
+  }
+  return { countA: batchA?.results?.length ?? 0, countB: batchB?.results?.length ?? 0,
+    pairedCount: pairs, seed, iterations, confidence, metrics };
+}
+
+export function exportComparisonMarkdown(comparison, labels = {}) {
+  const nameA = String(labels.a ?? "A").replace(/[\r\n|]/g, " ");
+  const nameB = String(labels.b ?? "B").replace(/[\r\n|]/g, " ");
+  const rows = METRICS.map(metric => {
+    const s = comparison.metrics[metric];
+    const fmt = value => Number.isFinite(value) ? value.toFixed(4) : "—";
+    return `| ${metric} | ${s.count} | ${fmt(s.mean)} | ${fmt(s.median)} | ${fmt(s.min)} – ${fmt(s.max)} | ${fmt(s.ciLow)} – ${fmt(s.ciHigh)} |`;
+  });
+  return `# Porównanie serii A/B\n\nB − A; dodatnia wartość oznacza wzrost w B. Przedziały bootstrapowe opisują zmienność symulacji, nie trafność modelu.\n\n- A: ${nameA} (${comparison.countA} prób)\n- B: ${nameB} (${comparison.countB} prób)\n- Pary: ${comparison.pairedCount}; poziom: ${(comparison.confidence * 100).toFixed(1)}%; bootstrap: ${comparison.iterations}; ziarno: ${comparison.seed}\n\n| Metryka | n par | Średnia różnica | Mediana różnicy | Min–max | Przedział ufności |\n|---|---:|---:|---:|---:|---:|\n${rows.join("\n")}\n`;
+}
+
 export { METRICS, MAX_RUNS };
