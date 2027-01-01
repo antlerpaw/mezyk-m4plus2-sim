@@ -97,6 +97,13 @@ Lewy tłok: moduł 2-suwowy. Prawy tłok: moduł 4-suwowy, wał 2x szybciej, prz
 <div class="row"><label style="flex:1">Od <input id="sweepStart" type="number" step="any" style="width:100%"></label><label style="flex:1">Do <input id="sweepEnd" type="number" step="any" style="width:100%"></label><label style="flex:1">Punkty <input id="sweepPoints" type="number" min="1" max="500" value="9" style="width:100%"></label></div>
 <div class="row"><button id="runSweep">Analizuj zakres</button><button id="downloadSweepCsv" disabled>Pobierz CSV</button><button id="downloadSweepJson" disabled>Pobierz JSON</button></div>
 <div class="legend" id="sweepStatus" aria-live="polite">Zakres obejmuje oba końce; maksymalnie 500 punktów.</div><canvas id="sweepChart" width="520" height="230" aria-label="Wykres analizy wrażliwości"></canvas>
+<hr>
+<label>Mapa pracy dla dwóch parametrów</label>
+<div class="row"><label style="flex:1">Oś X <select id="mapX"><option value="rpm2">Prędkość wału [obr/min]</option><option value="boostBar">Doładowanie [bar]</option><option value="lambda">Lambda</option><option value="alphaDeg">Kąt alfa [°]</option><option value="clearanceMm">Luz [mm]</option><option value="k">Stosunek skoków k</option></select></label>
+<label style="flex:1">Oś Y <select id="mapY"><option value="boostBar">Doładowanie [bar]</option><option value="rpm2">Prędkość wału [obr/min]</option><option value="lambda">Lambda</option><option value="alphaDeg">Kąt alfa [°]</option><option value="clearanceMm">Luz [mm]</option><option value="k">Stosunek skoków k</option></select></label></div>
+<div class="row"><label style="flex:1">Metryka <select id="mapMetric"><option value="netPowerKw">Moc netto [kW]</option><option value="netTorqueNm">Moment netto [Nm]</option><option value="etaNet">Sprawność netto</option><option value="pmaxBar">Ciśnienie maks. [bar]</option><option value="tmaxK">Temperatura maks. [K]</option><option value="bsfcGKwh">BSFC [g/kWh]</option></select></label><label style="flex:1">Punkty na oś <input id="mapPoints" type="number" min="1" max="20" value="7" style="width:100%"></label></div>
+<div class="row"><button id="runMap">Oblicz mapę</button><button id="downloadMapCsv" disabled>Pobierz CSV</button><button id="downloadMapJson" disabled>Pobierz JSON</button></div>
+<div class="legend" id="mapStatus" aria-live="polite">Siatka obejmuje bieżące zakresy RPM i doładowania; limit 400 punktów.</div><canvas id="mapChart" width="520" height="280" aria-label="Mapa pracy silnika dla dwóch parametrów"></canvas>
 <div class="row"><button id="presetEco">Preset: ekonomiczny</button><button id="presetSport">Preset: sport</button></div>
 <p class="legend">Suwaki przeliczają cały cykl: przepływ przez okna i zawór obrotowy, przepłukiwanie
 i zwarcie ładunku, dwustopniowe wydzielanie ciepła Wiebego, straty do ścianek, praca indykowana,
@@ -109,7 +116,7 @@ Koncepcja: Piotr Mężyk, rozwój z dr. Adamem Ciesiołkiewiczem, Politechnika �
 </footer>
 <script type="module">
 import { runCycle, geometry, sliderCrank, DEFAULTS } from "./sim.mjs";
-import { runBatch, exportCsv, exportJson, runSensitivity, exportSensitivityCsv, exportSensitivityJson } from "./stats.mjs";
+import { runBatch, exportCsv, exportJson, runSensitivity, exportSensitivityCsv, exportSensitivityJson, runOperatingMap, exportOperatingMapCsv, exportOperatingMapJson } from "./stats.mjs";
 import { compareBatches, exportComparisonMarkdown, exportComparisonCsv, exportComparisonJson } from "./stats.mjs";
 import { exportScenario, importScenario } from "./scenario.mjs";
 const $ = id => document.getElementById(id);
@@ -119,6 +126,7 @@ let batchResult = null;
 let comparisonResult = null;
 let comparisonParamsA = null, comparisonParamsB = null, comparisonNames = { a: "bieżące ustawienia", b: "wariant B" };
 let sensitivityResult = null;
+let operatingMap = null;
 let deg = 330, playing = true, slow = 1, last = performance.now();
 const particles = Array.from({length: 260}, () => ({x: Math.random(), y: Math.random(), vx:0, vy:0, life: Math.random()}));
 function readControls(){
@@ -215,6 +223,11 @@ $("runSweep").onclick=()=>{ try {
 $("downloadSweepCsv").onclick=()=>{if(sensitivityResult)download("m4plus2-sensitivity.csv",exportSensitivityCsv(sensitivityResult),"text/csv;charset=utf-8");};
 $("downloadSweepJson").onclick=()=>{if(sensitivityResult)download("m4plus2-sensitivity.json",exportSensitivityJson(sensitivityResult),"application/json;charset=utf-8");};
 function drawSweep(){ if(!sensitivityResult)return; const c=$("sweepChart"),x=c.getContext("2d"),W=c.width,H=c.height,pad=42,rows=sensitivityResult.results; x.clearRect(0,0,W,H); const ys=rows.map(r=>r[sensitivityResult.metric]).filter(Number.isFinite); if(!ys.length)return; let lo=Math.min(...ys),hi=Math.max(...ys); if(lo===hi){lo-=1;hi+=1;} const x0=rows[0].value,x1=rows.at(-1).value; x.strokeStyle="#30363d";x.strokeRect(pad,12,W-pad-12,H-pad-30);x.strokeStyle="#58a6ff";x.lineWidth=2;x.beginPath();rows.forEach((r,i)=>{const px=pad+(x1===x0?0.5:i/(rows.length-1))*(W-pad-20),py=H-28-(r[sensitivityResult.metric]-lo)/(hi-lo)*(H-48);i?x.lineTo(px,py):x.moveTo(px,py);});x.stroke();x.fillStyle="#8b949e";x.font="12px system-ui";x.fillText(`${lo.toFixed(2)} – ${hi.toFixed(2)} ${sensitivityResult.metric}`,pad,24);x.fillText(`${x0} – ${x1} ${sensitivityResult.parameter}`,pad,H-8); }
+const mapBounds={rpm2:[600,7000],boostBar:[1,2.6],lambda:[0.7,1.8],alphaDeg:[20,60],clearanceMm:[8,34],k:[0.51,0.99]};
+function drawMap(){if(!operatingMap)return;const c=$("mapChart"),ctx=c.getContext("2d"),rows=operatingMap.results,W=c.width,H=c.height,pad=46;ctx.clearRect(0,0,W,H);const vals=rows.map(r=>r[operatingMap.metric]).filter(Number.isFinite);if(!vals.length)return;let lo=Math.min(...vals),hi=Math.max(...vals);if(lo===hi)hi=lo+1;const cellW=(W-pad-16)/operatingMap.xPoints,cellH=(H-pad-18)/operatingMap.yPoints;rows.forEach((r,i)=>{const t=(r[operatingMap.metric]-lo)/(hi-lo),hue=220-220*t;ctx.fillStyle=`hsl(${hue} 72% 48%)`;const col=i%operatingMap.xPoints,row=Math.floor(i/operatingMap.xPoints);ctx.fillRect(pad+col*cellW,H-pad-(row+1)*cellH,Math.ceil(cellW),Math.ceil(cellH));});ctx.fillStyle="#c9d1d9";ctx.font="12px system-ui";ctx.fillText(`${lo.toFixed(2)} – ${hi.toFixed(2)} ${operatingMap.metric}`,pad,16);ctx.fillText(`${operatingMap.xParameter}: ${operatingMap.xStart}–${operatingMap.xEnd}`,pad,H-22);ctx.save();ctx.translate(14,H/2);ctx.rotate(-Math.PI/2);ctx.fillText(`${operatingMap.yParameter}: ${operatingMap.yStart}–${operatingMap.yEnd}`,0,0);ctx.restore();}
+$("runMap").onclick=()=>{try{const xp=$("mapX").value,yp=$("mapY").value,n=Number($("mapPoints").value),xb=mapBounds[xp],yb=mapBounds[yp];operatingMap=runOperatingMap(params,{xParameter:xp,yParameter:yp,xStart:xb[0],xEnd:xb[1],xPoints:n,yStart:yb[0],yEnd:yb[1],yPoints:n,metric:$("mapMetric").value,stepDeg:1});const b=operatingMap.best,w=operatingMap.worst,fmt=v=>Number.isFinite(v)?v.toFixed(2):"—";$("mapStatus").textContent=`${operatingMap.results.length} punktów. Średnia ${fmt(operatingMap.summary.mean)}; najlepszy ${fmt(b?.[operatingMap.metric])} przy X=${fmt(b?.xValue)}, Y=${fmt(b?.yValue)}; zakres ${fmt(w?.[operatingMap.metric])}–${fmt(b?.[operatingMap.metric])}.`;drawMap();$("downloadMapCsv").disabled=false;$("downloadMapJson").disabled=false;}catch(error){$("mapStatus").textContent=error.message||"Nie udało się obliczyć mapy.";}};
+$("downloadMapCsv").onclick=()=>{if(operatingMap)download("m4plus2-operating-map.csv",exportOperatingMapCsv(operatingMap),"text/csv;charset=utf-8");};
+$("downloadMapJson").onclick=()=>{if(operatingMap)download("m4plus2-operating-map.json",exportOperatingMapJson(operatingMap),"application/json;charset=utf-8");};
 function traceAt(d){
   const t = result.trace; let best = t[0];
   for (const x of t) if (Math.abs(x.deg-d) < Math.abs(best.deg-d)) best = x;

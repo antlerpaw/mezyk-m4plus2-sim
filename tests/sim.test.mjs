@@ -1,6 +1,6 @@
 import assert from "node:assert";
 import { sliderCrank, geometry, volumeRange, runCycle, normalizeParams, DEFAULTS } from "../sim.mjs";
-import { runBatch, summarize, exportCsv, exportJson, compareBatches, exportComparisonMarkdown, exportComparisonCsv, exportComparisonJson, compareScenarioParams, runSensitivity, exportSensitivityCsv, exportSensitivityJson } from "../stats.mjs";
+import { runBatch, summarize, exportCsv, exportJson, compareBatches, exportComparisonMarkdown, exportComparisonCsv, exportComparisonJson, compareScenarioParams, runSensitivity, exportSensitivityCsv, exportSensitivityJson, runOperatingMap, exportOperatingMapCsv, exportOperatingMapJson } from "../stats.mjs";
 import { exportScenario, importScenario, validateSweep } from "../scenario.mjs";
 let n = 0; const ok = (c, m) => { assert.ok(c, m); n++; };
 // exact slider-crank at TDC/BDC
@@ -167,4 +167,14 @@ ok(emptyRange.results.length === 4 && emptyRange.results.every(row => row.value 
 const sensitivityCsv = exportSensitivityCsv(monotonic), sensitivityJson = exportSensitivityJson(monotonic);
 ok(sensitivityCsv.startsWith("point,parameter,value,") && sensitivityCsv.split("\r\n").length === 5, "sensitivity CSV exports header and all rows");
 ok(JSON.parse(sensitivityJson).best.value === 3000 && sensitivityJson.includes('"summary"'), "sensitivity JSON exports results and aggregate");
+const map = runOperatingMap(DEFAULTS, { xParameter: "rpm2", xStart: 1000, xEnd: 3000, xPoints: 3, yParameter: "boostBar", yStart: 1.2, yEnd: 1.8, yPoints: 2, metric: "netPowerKw", stepDeg: 30 });
+ok(map.results.length === 6 && map.results[0].xValue === 1000 && map.results[2].xValue === 3000 && map.results[3].yValue === 1.8, "operating map uses inclusive row-major grid");
+ok(map.best.netPowerKw >= map.worst.netPowerKw && map.summary.count === 6, "operating map summarizes and identifies extrema");
+const mapCsv = exportOperatingMapCsv(map), mapJson = JSON.parse(exportOperatingMapJson(map));
+ok(mapCsv.startsWith("xParameter,xValue,yParameter,yValue,") && mapCsv.includes("rpm2,1000,boostBar,1.2"), "operating map CSV includes axis names and coordinates");
+ok(mapJson.results.length === 6 && mapJson.best.xValue === map.best.xValue, "operating map JSON retains grid and best point");
+for (const [opts, expected] of [
+  [{ xParameter: "rpm2", xStart: 1, xEnd: 2, xPoints: 2, yParameter: "rpm2", yStart: 3, yEnd: 4, yPoints: 2 }, "dwa różne"],
+  [{ xParameter: "rpm2", xStart: 1, xEnd: 2, xPoints: 21, yParameter: "boostBar", yStart: 1, yEnd: 2, yPoints: 20 }, "400 punktów"],
+]) { let message = ""; try { runOperatingMap(DEFAULTS, { ...opts, stepDeg: 30 }); } catch (error) { message = error.message; } ok(message.includes(expected), `operating map validation: ${expected}`); }
 console.log(`PASS ${n}/${n}  CR=${s.cr.toFixed(1)} disp=${s.displacementCc.toFixed(0)}cc pmax=${s.pmaxBar.toFixed(0)}bar etaNet=${(100*s.etaNet).toFixed(1)}% P=${s.netPowerKw.toFixed(1)}kW`);

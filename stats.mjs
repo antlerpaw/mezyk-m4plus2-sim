@@ -88,6 +88,38 @@ export function runSensitivity(input = DEFAULTS, options = {}) {
     baseParams: params, results, summary, best, worst };
 }
 
+// Evaluate a deterministic two-parameter operating map on an inclusive grid.
+export function runOperatingMap(input = DEFAULTS, options = {}) {
+  const params = normalizeParams(input);
+  const x = validateSweep(params, { parameter: options.xParameter, start: options.xStart, end: options.xEnd, points: options.xPoints });
+  const y = validateSweep(params, { parameter: options.yParameter, start: options.yStart, end: options.yEnd, points: options.yPoints });
+  if (x.parameter === y.parameter) throw new Error("Wybierz dwa różne parametry mapy pracy.");
+  if (x.points * y.points > 400) throw new Error("Mapa może zawierać najwyżej 400 punktów.");
+  const metric = options.metric ?? "netPowerKw";
+  if (!METRICS.includes(metric)) throw new Error("Nieznana metryka mapy pracy.");
+  const values = (range) => range.points === 1 ? [range.start] : Array.from({ length: range.points }, (_, i) => range.start + (range.end - range.start) * i / (range.points - 1));
+  const xValues = values(x), yValues = values(y);
+  const results = [];
+  for (const yValue of yValues) for (const xValue of xValues) {
+    const result = runCycle({ ...params, [x.parameter]: xValue, [y.parameter]: yValue }, { stepDeg: options.stepDeg });
+    results.push({ xValue, yValue, ...Object.fromEntries(METRICS.map(key => [key, Number.isFinite(result.summary[key]) ? result.summary[key] : null])) });
+  }
+  const finite = results.filter(row => Number.isFinite(row[metric]));
+  return { xParameter: x.parameter, yParameter: y.parameter, xStart: x.start, xEnd: x.end, xPoints: x.points,
+    yStart: y.start, yEnd: y.end, yPoints: y.points, metric, baseParams: params, results,
+    summary: summarize(results.map(row => row[metric])), best: finite.reduce((best, row) => !best || (metric === "bsfcGKwh" ? row[metric] < best[metric] : row[metric] > best[metric]) ? row : best, null),
+    worst: finite.reduce((worst, row) => !worst || (metric === "bsfcGKwh" ? row[metric] > worst[metric] : row[metric] < worst[metric]) ? row : worst, null) };
+}
+
+export function exportOperatingMapCsv(map) {
+  const keys = ["xParameter", "xValue", "yParameter", "yValue", ...METRICS];
+  return [keys.join(","), ...map.results.map(row => keys.map(key => safeCell(key === "xParameter" ? map.xParameter : key === "yParameter" ? map.yParameter : row[key])).join(","))].join("\r\n") + "\r\n";
+}
+
+export function exportOperatingMapJson(map) {
+  return JSON.stringify(map, (_key, value) => typeof value === "number" && !Number.isFinite(value) ? null : value, 2);
+}
+
 export function exportSensitivityCsv(sensitivity) {
   const keys = ["point", "parameter", "value", ...METRICS];
   return [keys.join(","), ...sensitivity.results.map(row => keys.map(key => safeCell(row[key])).join(","))].join("\r\n") + "\r\n";
