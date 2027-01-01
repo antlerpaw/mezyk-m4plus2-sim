@@ -1,6 +1,7 @@
 import assert from "node:assert";
 import { sliderCrank, geometry, volumeRange, runCycle, normalizeParams, DEFAULTS } from "../sim.mjs";
 import { runBatch, summarize, exportCsv, exportJson, compareBatches, exportComparisonMarkdown } from "../stats.mjs";
+import { exportScenario, importScenario } from "../scenario.mjs";
 let n = 0; const ok = (c, m) => { assert.ok(c, m); n++; };
 // exact slider-crank at TDC/BDC
 ok(Math.abs(sliderCrank(0, 0.043, 0.14) - 0.183) < 1e-9, "TDC reach");
@@ -110,4 +111,26 @@ const report = exportComparisonMarkdown(comparison, { a: "Seria A", b: "B|bez no
 ok(report.includes("B − A") && report.includes("netPowerKw") && !report.includes("|bez nowych linii"), "Markdown report explains delta and sanitizes labels");
 const emptyComparison = compareBatches({ results: [] }, { results: [{ netPowerKw: 1 }] }, { iterations: 1 });
 ok(emptyComparison.pairedCount === 0 && emptyComparison.metrics.netPowerKw.ciLow === null, "empty comparison has explicit null interval");
+
+const scenarioText = exportScenario({ ...DEFAULTS, rpm2: 4200, fuel: "e85", hcci: true }, "Testowy");
+const scenario = importScenario(scenarioText);
+ok(scenario.name === "Testowy" && scenario.params.rpm2 === 4200 && scenario.params.fuel === "e85" && scenario.params.hcci, "scenario round trip preserves settings");
+ok(importScenario(exportScenario(DEFAULTS)).params.ambientK === DEFAULTS.ambientK, "scenario export includes full parameter set");
+for (const [text, expected] of [
+  ["{", "poprawnego JSON"],
+  ["[]", "obiektem JSON"],
+  [JSON.stringify({ format: "other", version: 1, params: DEFAULTS }), "To nie jest plik scenariusza"],
+  [JSON.stringify({ format: "antlerpaw-m4plus2-scenario", version: 8, params: DEFAULTS }), "Nieobsługiwana wersja"],
+  [JSON.stringify({ format: "antlerpaw-m4plus2-scenario", version: 1, params: { ...DEFAULTS, rpm2: 0 } }), "zakresie 1–20000"],
+  [JSON.stringify({ format: "antlerpaw-m4plus2-scenario", version: 1, params: { ...DEFAULTS, lambda: null } }), "skończoną liczbą"],
+  [JSON.stringify({ format: "antlerpaw-m4plus2-scenario", version: 1, params: { ...DEFAULTS, fuel: "invalid" } }), "rodzaj paliwa"],
+  [JSON.stringify({ format: "antlerpaw-m4plus2-scenario", version: 1, params: (({ k, ...rest }) => rest)(DEFAULTS) }), "Brakuje parametru"],
+]) {
+  let message = "";
+  try { importScenario(text); } catch (error) { message = error.message; }
+  ok(message.includes(expected), `scenario validation reports Polish error: ${expected}`);
+}
+let blankNameRejected = false;
+try { exportScenario(DEFAULTS, "  "); } catch (error) { blankNameRejected = error.message.includes("niepustym tekstem"); }
+ok(blankNameRejected, "scenario export rejects blank name");
 console.log(`PASS ${n}/${n}  CR=${s.cr.toFixed(1)} disp=${s.displacementCc.toFixed(0)}cc pmax=${s.pmaxBar.toFixed(0)}bar etaNet=${(100*s.etaNet).toFixed(1)}% P=${s.netPowerKw.toFixed(1)}kW`);

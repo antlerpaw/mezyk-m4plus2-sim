@@ -79,6 +79,10 @@ Lewy tłok: moduł 2-suwowy. Prawy tłok: moduł 4-suwowy, wał 2x szybciej, prz
 <div class="row"><button id="runBatch">Uruchom serię</button><button id="downloadCsv" disabled>Pobierz CSV</button><button id="downloadJson" disabled>Pobierz JSON</button></div>
 <div class="legend" id="batchStatus" aria-live="polite">Seria obejmuje zmiany ±5% prędkości, doładowania i lambdy.</div>
 <hr>
+<label>Scenariusz JSON</label>
+<div class="row"><button id="downloadScenario">Eksportuj ustawienia</button><label style="flex:1">Importuj plik <input id="scenarioFile" type="file" accept="application/json,.json" style="width:100%"></label></div>
+<div class="legend" id="scenarioStatus" aria-live="polite">Plik zawiera ustawienia symulacji wraz z wersją formatu.</div>
+<hr>
 <label>Porównanie dwóch serii A/B (te same zakłócenia losowe)</label>
 <div class="row"><label style="flex:1">Parametr B <select id="compareParam"><option value="rpm2">Prędkość wału</option><option value="boostBar">Doładowanie</option><option value="lambda">Lambda</option><option value="alphaDeg">Kąt alfa</option><option value="clearanceMm">Luz</option></select></label>
 <label style="flex:1">Zmiana B [%] <input id="compareShift" type="number" min="-90" max="500" step="1" value="10" style="width:100%"></label></div>
@@ -98,6 +102,7 @@ Koncepcja: Piotr Mężyk, rozwój z dr. Adamem Ciesiołkiewiczem, Politechnika �
 import { runCycle, geometry, sliderCrank, DEFAULTS } from "./sim.mjs";
 import { runBatch, exportCsv, exportJson } from "./stats.mjs";
 import { compareBatches, exportComparisonMarkdown } from "./stats.mjs";
+import { exportScenario, importScenario } from "./scenario.mjs";
 const $ = id => document.getElementById(id);
 let params = { ...DEFAULTS };
 let result = runCycle(params, { stepDeg: 0.5 });
@@ -152,6 +157,21 @@ $("runBatch").onclick = () => {
 };
 $("downloadCsv").onclick = () => { if (batchResult) download("m4plus2-results.csv", exportCsv(batchResult), "text/csv;charset=utf-8"); };
 $("downloadJson").onclick = () => { if (batchResult) download("m4plus2-results.json", exportJson(batchResult), "application/json;charset=utf-8"); };
+$("downloadScenario").onclick = () => download("m4plus2-scenario.json", exportScenario(params), "application/json;charset=utf-8");
+$("scenarioFile").onchange = async event => {
+  const file = event.target.files?.[0];
+  if (!file) return;
+  try {
+    const scenario = importScenario(await file.text());
+    params = scenario.params;
+    for (const id of ["rpm2", "boostBar", "lambda", "ignitionBtdc", "alphaDeg", "k", "clearanceMm"]) $(id).value = params[id];
+    $("fuel").value = params.fuel; $("hcci").checked = params.hcci;
+    readControls();
+    $("scenarioStatus").textContent = `Zaimportowano scenariusz „${scenario.name}”.`;
+  } catch (error) {
+    $("scenarioStatus").textContent = error.message || "Nie udało się wczytać scenariusza.";
+  } finally { event.target.value = ""; }
+};
 $("runCompare").onclick = () => {
   const count = Math.min(1000, Math.max(1, Math.trunc(Number($("batchCount").value) || 25)));
   const shift = Math.min(500, Math.max(-90, Number($("compareShift").value) || 0)) / 100;

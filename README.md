@@ -50,6 +50,8 @@ not confirmed by this model; the default operating point gives roughly
   B−A differences for each metric, with deterministic bootstrap confidence
   intervals and Markdown/JSON report downloads. These intervals describe the
   model's run-to-run variability, not experimental accuracy.
+- Scenario settings can be exported and imported as versioned JSON. Imports
+  validate every simulation parameter and report actionable errors in Polish.
 
 ## Run / test
 
