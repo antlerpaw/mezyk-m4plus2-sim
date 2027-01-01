@@ -3,6 +3,8 @@ import { validateSweep } from "./scenario.mjs";
 
 const MAX_RUNS = 1000;
 const METRICS = ["netPowerKw", "netTorqueNm", "etaNet", "pmaxBar", "tmaxK", "bsfcGKwh"];
+const PARAMETER_LABELS = { boreMm: "Średnica cylindra [mm]", stroke2Mm: "Skok tłoka 2S [mm]", k: "Stosunek skoków k", rod2Mm: "Długość korbowodu 2S [mm]", rod4Mm: "Długość korbowodu 4S [mm]", alphaDeg: "Kąt alfa [°]", clearanceMm: "Luz [mm]", rpm2: "Prędkość wału 2S [obr/min]", boostBar: "Doładowanie [bar abs]", lambda: "Lambda", ignitionBtdc: "Zapłon przed GMP [°]", fuel: "Paliwo", hcci: "Tryb HCCI", intakeOpenDeg: "Otwarcie dolotu [°]", intakeCloseDeg: "Zamknięcie dolotu [°]", exhaustPortMm: "Wysokość okna wydechowego [mm]", wallTempK: "Temperatura ścianek [K]", ambientBar: "Ciśnienie otoczenia [bar]", ambientK: "Temperatura otoczenia [K]" };
+const METRIC_LABELS = { netPowerKw: "Moc netto [kW]", netTorqueNm: "Moment netto [Nm]", etaNet: "Sprawność netto", pmaxBar: "Maksymalne ciśnienie [bar]", tmaxK: "Maksymalna temperatura [K]", bsfcGKwh: "Jednostkowe zużycie paliwa [g/kWh]" };
 
 function integer(value, fallback, min, max) {
   const n = Number(value);
@@ -154,6 +156,27 @@ export function exportComparisonMarkdown(comparison, labels = {}) {
     return `| ${metric} | ${s.count} | ${fmt(s.mean)} | ${fmt(s.median)} | ${fmt(s.min)} – ${fmt(s.max)} | ${fmt(s.ciLow)} – ${fmt(s.ciHigh)} |`;
   });
   return `# Porównanie serii A/B\n\nB − A; dodatnia wartość oznacza wzrost w B. Przedziały bootstrapowe opisują zmienność symulacji, nie trafność modelu.\n\n- A: ${nameA} (${comparison.countA} prób)\n- B: ${nameB} (${comparison.countB} prób)\n- Pary: ${comparison.pairedCount}; poziom: ${(comparison.confidence * 100).toFixed(1)}%; bootstrap: ${comparison.iterations}; ziarno: ${comparison.seed}\n\n| Metryka | n par | Średnia różnica | Mediana różnicy | Min–max | Przedział ufności |\n|---|---:|---:|---:|---:|---:|\n${rows.join("\n")}\n`;
+}
+
+export function compareScenarioParams(paramsA, paramsB) {
+  const a = normalizeParams(paramsA), b = normalizeParams(paramsB);
+  return Object.keys(a).filter(key => a[key] !== b[key]).map(key => ({ key,
+    parameter: PARAMETER_LABELS[key] ?? key, valueA: a[key], valueB: b[key], delta: typeof a[key] === "number" ? b[key] - a[key] : null }));
+}
+
+export function exportComparisonCsv(comparison, paramsA, paramsB) {
+  const rows = [["Typ", "Nazwa", "Scenariusz A", "Scenariusz B", "Różnica B − A", "Liczba par", "Średnia różnica", "Mediana", "Minimum", "Maksimum", "Przedział dolny", "Przedział górny"]];
+  for (const p of compareScenarioParams(paramsA, paramsB)) rows.push(["Parametr", p.parameter, p.valueA, p.valueB, p.delta, "", "", "", "", "", "", ""]);
+  for (const [key, s] of Object.entries(comparison.metrics)) rows.push(["Wynik", METRIC_LABELS[key] ?? key, "", "", "B − A", s.count, s.mean, s.median, s.min, s.max, s.ciLow, s.ciHigh]);
+  return rows.map(row => row.map(safeCell).join(",")).join("\r\n") + "\r\n";
+}
+
+export function exportComparisonJson(comparison, paramsA, paramsB, labels = {}) {
+  return JSON.stringify({ format: "antlerpaw-m4plus2-comparison", version: 1,
+    scenariusze: { A: { nazwa: labels.a ?? "A", parametry: normalizeParams(paramsA) }, B: { nazwa: labels.b ?? "B", parametry: normalizeParams(paramsB) } },
+    rozniceParametrow: compareScenarioParams(paramsA, paramsB), porownanieWynikow: comparison,
+    opisyMetryk: METRIC_LABELS, opis: "Różnice wyników są liczone jako B − A; przedziały bootstrapowe opisują zmienność symulacji." },
+  (_key, value) => typeof value === "number" && !Number.isFinite(value) ? null : value, 2);
 }
 
 export { METRICS, MAX_RUNS };

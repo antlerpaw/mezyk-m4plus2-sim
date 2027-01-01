@@ -1,6 +1,6 @@
 import assert from "node:assert";
 import { sliderCrank, geometry, volumeRange, runCycle, normalizeParams, DEFAULTS } from "../sim.mjs";
-import { runBatch, summarize, exportCsv, exportJson, compareBatches, exportComparisonMarkdown, runSensitivity, exportSensitivityCsv, exportSensitivityJson } from "../stats.mjs";
+import { runBatch, summarize, exportCsv, exportJson, compareBatches, exportComparisonMarkdown, exportComparisonCsv, exportComparisonJson, compareScenarioParams, runSensitivity, exportSensitivityCsv, exportSensitivityJson } from "../stats.mjs";
 import { exportScenario, importScenario, validateSweep } from "../scenario.mjs";
 let n = 0; const ok = (c, m) => { assert.ok(c, m); n++; };
 // exact slider-crank at TDC/BDC
@@ -109,6 +109,15 @@ ok(JSON.stringify(comparison) === JSON.stringify(compareBatches(compareA, compar
 ok(comparison.metrics.netPowerKw.ciLevel === 0.9 && comparison.iterations === 500, "comparison reports interval settings");
 const report = exportComparisonMarkdown(comparison, { a: "Seria A", b: "B|bez nowych linii\n" });
 ok(report.includes("B − A") && report.includes("netPowerKw") && !report.includes("|bez nowych linii"), "Markdown report explains delta and sanitizes labels");
+const paramsB = { ...DEFAULTS, rpm2: 3300, fuel: "e85", hcci: true };
+const paramDiff = compareScenarioParams(DEFAULTS, paramsB);
+ok(paramDiff.length === 3 && paramDiff.find(x => x.key === "rpm2").delta === 300 && paramDiff.find(x => x.key === "fuel").delta === null, "scenario diff includes changed numeric and categorical settings");
+ok(compareScenarioParams(DEFAULTS, DEFAULTS).length === 0, "identical scenarios have no parameter differences");
+const compareCsv = exportComparisonCsv(comparison, DEFAULTS, paramsB);
+ok(compareCsv.includes("Parametr,Prędkość wału 2S [obr/min],3000,3300,300") && compareCsv.includes("Wynik,Moc netto [kW]"), "comparison CSV has Polish parameter and metric labels with paired stats");
+const compareJson = JSON.parse(exportComparisonJson(comparison, DEFAULTS, paramsB, { a: "Bazowy", b: "E85" }));
+ok(compareJson.format === "antlerpaw-m4plus2-comparison" && compareJson.scenariusze.B.nazwa === "E85" && compareJson.rozniceParametrow.length === 3, "comparison JSON includes both named scenarios and parameter diff");
+ok(compareJson.porownanieWynikow.metrics.netPowerKw.mean === comparison.metrics.netPowerKw.mean, "comparison JSON retains paired result report");
 const emptyComparison = compareBatches({ results: [] }, { results: [{ netPowerKw: 1 }] }, { iterations: 1 });
 ok(emptyComparison.pairedCount === 0 && emptyComparison.metrics.netPowerKw.ciLow === null, "empty comparison has explicit null interval");
 

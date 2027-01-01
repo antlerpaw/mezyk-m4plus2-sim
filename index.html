@@ -87,7 +87,8 @@ Lewy tłok: moduł 2-suwowy. Prawy tłok: moduł 4-suwowy, wał 2x szybciej, prz
 <label>Porównanie dwóch serii A/B (te same zakłócenia losowe)</label>
 <div class="row"><label style="flex:1">Parametr B <select id="compareParam"><option value="rpm2">Prędkość wału</option><option value="boostBar">Doładowanie</option><option value="lambda">Lambda</option><option value="alphaDeg">Kąt alfa</option><option value="clearanceMm">Luz</option></select></label>
 <label style="flex:1">Zmiana B [%] <input id="compareShift" type="number" min="-90" max="500" step="1" value="10" style="width:100%"></label></div>
-<div class="row"><button id="runCompare">Porównaj A/B</button><button id="downloadReport" disabled>Pobierz raport MD</button><button id="downloadCompareJson" disabled>Pobierz A/B JSON</button></div>
+<div class="row"><button id="runCompare">Porównaj A/B</button><button id="downloadReport" disabled>Pobierz raport MD</button><button id="downloadCompareCsv" disabled>Pobierz raport CSV</button><button id="downloadCompareJson" disabled>Pobierz raport JSON</button></div>
+<div class="row"><label style="flex:1">Scenariusz A <input id="compareFileA" type="file" accept="application/json,.json" style="width:100%"></label><label style="flex:1">Scenariusz B <input id="compareFileB" type="file" accept="application/json,.json" style="width:100%"></label></div>
 <div class="legend" id="compareStatus" aria-live="polite">A to bieżące ustawienia; B zmienia wybrany parametr. Różnice są liczone jako B − A.</div>
 <hr>
 <label>Analiza wrażliwości parametru</label>
@@ -109,13 +110,14 @@ Koncepcja: Piotr Mężyk, rozwój z dr. Adamem Ciesiołkiewiczem, Politechnika �
 <script type="module">
 import { runCycle, geometry, sliderCrank, DEFAULTS } from "./sim.mjs";
 import { runBatch, exportCsv, exportJson, runSensitivity, exportSensitivityCsv, exportSensitivityJson } from "./stats.mjs";
-import { compareBatches, exportComparisonMarkdown } from "./stats.mjs";
+import { compareBatches, exportComparisonMarkdown, exportComparisonCsv, exportComparisonJson } from "./stats.mjs";
 import { exportScenario, importScenario } from "./scenario.mjs";
 const $ = id => document.getElementById(id);
 let params = { ...DEFAULTS };
 let result = runCycle(params, { stepDeg: 0.5 });
 let batchResult = null;
 let comparisonResult = null;
+let comparisonParamsA = null, comparisonParamsB = null, comparisonNames = { a: "bieżące ustawienia", b: "wariant B" };
 let sensitivityResult = null;
 let deg = 330, playing = true, slow = 1, last = performance.now();
 const particles = Array.from({length: 260}, () => ({x: Math.random(), y: Math.random(), vx:0, vy:0, life: Math.random()}));
@@ -186,16 +188,21 @@ $("runCompare").onclick = () => {
   const shift = Math.min(500, Math.max(-90, Number($("compareShift").value) || 0)) / 100;
   $("compareShift").value = shift * 100;
   const key = $("compareParam").value;
-  const a = runBatch(params, { count, seed: $("batchSeed").value, spread: 0.05, stepDeg: 1 });
-  const b = runBatch({ ...params, [key]: params[key] * (1 + shift) }, { count, seed: $("batchSeed").value, spread: 0.05, stepDeg: 1 });
+  comparisonParamsA = comparisonParamsA ?? { ...params };
+  comparisonParamsB = comparisonParamsB ?? { ...params, [key]: params[key] * (1 + shift) };
+  const a = runBatch(comparisonParamsA, { count, seed: $("batchSeed").value, spread: 0.05, stepDeg: 1 });
+  const b = runBatch(comparisonParamsB, { count, seed: $("batchSeed").value, spread: 0.05, stepDeg: 1 });
   comparisonResult = compareBatches(a, b);
   const power = comparisonResult.metrics.netPowerKw;
   const fmt = value => Number.isFinite(value) ? value.toFixed(2) : "—";
   $("compareStatus").textContent = `Moc netto (B−A): ${fmt(power.mean)} kW; 95% przedział bootstrapowy ${fmt(power.ciLow)} do ${fmt(power.ciHigh)} kW. Pary: ${power.count}/${count}. Pozostałe różnice i przedziały w raporcie.`;
-  $("downloadReport").disabled = false; $("downloadCompareJson").disabled = false;
+  for (const id of ["downloadReport", "downloadCompareCsv", "downloadCompareJson"]) $(id).disabled = false;
 };
-$("downloadReport").onclick = () => { if (comparisonResult) download("m4plus2-comparison.md", exportComparisonMarkdown(comparisonResult, { a: "bieżące ustawienia", b: "wariant B" }), "text/markdown;charset=utf-8"); };
-$("downloadCompareJson").onclick = () => { if (comparisonResult) download("m4plus2-comparison.json", JSON.stringify(comparisonResult, null, 2), "application/json;charset=utf-8"); };
+$("compareFileA").onchange = async event => { const f=event.target.files?.[0]; if(!f)return; try { const x=importScenario(await f.text()); comparisonParamsA=x.params; comparisonNames.a=x.name; $("compareStatus").textContent=`Wczytano scenariusz A: „${x.name}”. Kliknij „Porównaj A/B”.`; } catch(e) { $("compareStatus").textContent=e.message; } finally { event.target.value=""; } };
+$("compareFileB").onchange = async event => { const f=event.target.files?.[0]; if(!f)return; try { const x=importScenario(await f.text()); comparisonParamsB=x.params; comparisonNames.b=x.name; $("compareStatus").textContent=`Wczytano scenariusz B: „${x.name}”. Kliknij „Porównaj A/B”.`; } catch(e) { $("compareStatus").textContent=e.message; } finally { event.target.value=""; } };
+$("downloadReport").onclick = () => { if (comparisonResult) download("m4plus2-comparison.md", exportComparisonMarkdown(comparisonResult, comparisonNames), "text/markdown;charset=utf-8"); };
+$("downloadCompareCsv").onclick = () => { if (comparisonResult) download("m4plus2-comparison.csv", exportComparisonCsv(comparisonResult, comparisonParamsA, comparisonParamsB), "text/csv;charset=utf-8"); };
+$("downloadCompareJson").onclick = () => { if (comparisonResult) download("m4plus2-comparison.json", exportComparisonJson(comparisonResult, comparisonParamsA, comparisonParamsB, comparisonNames), "application/json;charset=utf-8"); };
 const sweepDefaults = { rpm2:[600,7000], boostBar:[1,2.6], lambda:[0.7,1.8], alphaDeg:[20,60], clearanceMm:[8,34], k:[0.51,0.99] };
 function updateSweepBounds(){ const [a,b]=sweepDefaults[$("sweepParam").value]; $("sweepStart").min=a; $("sweepStart").max=b; $("sweepEnd").min=a; $("sweepEnd").max=b; $("sweepStart").value=a; $("sweepEnd").value=b; }
 $("sweepParam").onchange=updateSweepBounds; updateSweepBounds();

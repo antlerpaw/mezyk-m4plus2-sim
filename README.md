@@ -46,10 +46,13 @@ not confirmed by this model; the default operating point gives roughly
   RPM, boost, and lambda, mean/min/max plus P05/P25/median/P75/P95 summaries,
   and CSV/JSON downloads. Non-finite metric values are omitted from summary
   calculations and exported as empty CSV cells / JSON nulls.
-- A/B scenario comparison uses aligned seeded variations and reports paired
-  B−A differences for each metric, with deterministic bootstrap confidence
-  intervals and Markdown/JSON report downloads. These intervals describe the
-  model's run-to-run variability, not experimental accuracy.
+- A/B scenario comparison accepts two imported scenario files or compares
+  current settings with a one-parameter variant. It reports every changed
+  setting and paired B−A metric differences, with deterministic bootstrap
+  intervals. Markdown, Polish-labelled CSV, and JSON reports are available;
+  CSV/JSON include both parameter sets and their diff. The intervals describe
+  model run-to-run variability, not experimental accuracy. The default repeat
+  seed is `pex i senis`.
 - Scenario settings can be exported and imported as versioned JSON. Imports
   validate every simulation parameter and report actionable errors in Polish.
 
