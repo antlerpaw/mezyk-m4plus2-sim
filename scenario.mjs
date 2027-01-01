@@ -10,6 +10,7 @@ const LIMITS = {
   intakeCloseDeg: [0, 360], exhaustPortMm: [0.1, 500], wallTempK: [100, 2000],
   ambientBar: [0.1, 20], ambientK: [100, 2000],
 };
+export const SWEEP_PARAMETERS = Object.freeze(Object.fromEntries(Object.entries(LIMITS).map(([key, range]) => [key, Object.freeze(range)])));
 
 function fail(message) {
   const error = new Error(message);
@@ -46,4 +47,19 @@ export function importScenario(json) {
   }
   if (data.name !== undefined && (typeof data.name !== "string" || !data.name.trim())) fail("Nazwa scenariusza musi być niepustym tekstem.");
   return { name: data.name?.trim() || "Scenariusz", params: normalizeParams(params) };
+}
+
+export function validateSweep(params, options = {}) {
+  if (!params || typeof params !== "object" || Array.isArray(params)) fail("Parametry scenariusza muszą być obiektem.");
+  const parameter = options.parameter;
+  if (!Object.hasOwn(SWEEP_PARAMETERS, parameter)) fail("Wybierz parametr liczbowy do analizy.");
+  const [allowedMin, allowedMax] = SWEEP_PARAMETERS[parameter];
+  const { start, end, points } = options;
+  for (const [label, value] of [["Początek zakresu", start], ["Koniec zakresu", end]]) {
+    if (typeof value !== "number" || !Number.isFinite(value)) fail(`${label} musi być skończoną liczbą.`);
+    if (value < allowedMin || value > allowedMax) fail(`${label} parametru „${parameter}” musi mieścić się w zakresie ${allowedMin}–${allowedMax}.`);
+  }
+  if (start > end) fail("Początek zakresu nie może być większy od końca.");
+  if (!Number.isInteger(points) || points < 1 || points > 500) fail("Liczba punktów musi być liczbą całkowitą od 1 do 500.");
+  return { parameter, start, end, points };
 }

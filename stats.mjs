@@ -1,4 +1,5 @@
 import { runCycle, normalizeParams, DEFAULTS } from "./sim.mjs";
+import { validateSweep } from "./scenario.mjs";
 
 const MAX_RUNS = 1000;
 const METRICS = ["netPowerKw", "netTorqueNm", "etaNet", "pmaxBar", "tmaxK", "bsfcGKwh"];
@@ -61,6 +62,37 @@ export function runBatch(input = {}, options = {}) {
   }
   const summary = Object.fromEntries(METRICS.map(metric => [metric, summarize(results.map(row => row[metric]))]));
   return { seed, count, spread, baseParams: params, results, summary };
+}
+
+export function runSensitivity(input = DEFAULTS, options = {}) {
+  const params = normalizeParams(input);
+  const sweep = validateSweep(params, options);
+  const metric = options.metric ?? "netPowerKw";
+  if (!METRICS.includes(metric)) throw new Error("Nieznana metryka analizy wrażliwości.");
+  const values = sweep.points === 1 ? [sweep.start] : Array.from({ length: sweep.points }, (_, i) =>
+    sweep.start + (sweep.end - sweep.start) * i / (sweep.points - 1));
+  const results = values.map((value, index) => {
+    const result = runCycle({ ...params, [sweep.parameter]: value }, { stepDeg: options.stepDeg });
+    const row = { point: index + 1, parameter: sweep.parameter, value, ...Object.fromEntries(METRICS.map(key =>
+      [key, Number.isFinite(result.summary[key]) ? result.summary[key] : null])) };
+    return row;
+  });
+  const summary = summarize(results.map(row => row[metric]));
+  const finite = results.filter(row => Number.isFinite(row[metric]));
+  const lowerIsBetter = metric === "bsfcGKwh";
+  const best = finite.reduce((picked, row) => !picked || (lowerIsBetter ? row[metric] < picked[metric] : row[metric] > picked[metric]) ? row : picked, null);
+  const worst = finite.reduce((picked, row) => !picked || (lowerIsBetter ? row[metric] > picked[metric] : row[metric] < picked[metric]) ? row : picked, null);
+  return { parameter: sweep.parameter, metric, start: sweep.start, end: sweep.end, points: sweep.points,
+    baseParams: params, results, summary, best, worst };
+}
+
+export function exportSensitivityCsv(sensitivity) {
+  const keys = ["point", "parameter", "value", ...METRICS];
+  return [keys.join(","), ...sensitivity.results.map(row => keys.map(key => safeCell(row[key])).join(","))].join("\r\n") + "\r\n";
+}
+
+export function exportSensitivityJson(sensitivity) {
+  return JSON.stringify(sensitivity, (_key, value) => typeof value === "number" && !Number.isFinite(value) ? null : value, 2);
 }
 
 function safeCell(value) {

@@ -25,6 +25,7 @@ button{cursor:pointer}button:hover{border-color:var(--acc)}
 .warn{border-left:4px solid var(--acc);padding:8px 12px;background:#221a12;border-radius:8px}
 a{color:var(--blue)}footer{padding:0 18px 24px;color:var(--mut);max-width:1500px;margin:auto}
 .legend{font-size:13px;color:var(--mut)}
+input[type=number]{background:#21262d;color:var(--txt);border:1px solid var(--line);border-radius:8px;padding:7px}
 </style></head><body><a href="sz.html" style="position:fixed;top:8px;right:8px;z-index:99999;background:#000;color:#0f0;padding:6px 10px;border:1px solid #0f0;border-radius:999px;font:700 14px monospace;text-decoration:none">SZ</a>
 <header>
 <h1>Silnik <span>M4+2</span> Piotra Mężyka - ekstremalnie realistyczna symulacja*</h1>
@@ -88,6 +89,13 @@ Lewy tłok: moduł 2-suwowy. Prawy tłok: moduł 4-suwowy, wał 2x szybciej, prz
 <label style="flex:1">Zmiana B [%] <input id="compareShift" type="number" min="-90" max="500" step="1" value="10" style="width:100%"></label></div>
 <div class="row"><button id="runCompare">Porównaj A/B</button><button id="downloadReport" disabled>Pobierz raport MD</button><button id="downloadCompareJson" disabled>Pobierz A/B JSON</button></div>
 <div class="legend" id="compareStatus" aria-live="polite">A to bieżące ustawienia; B zmienia wybrany parametr. Różnice są liczone jako B − A.</div>
+<hr>
+<label>Analiza wrażliwości parametru</label>
+<div class="row"><label style="flex:1">Parametr <select id="sweepParam"><option value="rpm2">Prędkość wału [obr/min]</option><option value="boostBar">Doładowanie [bar]</option><option value="lambda">Lambda</option><option value="alphaDeg">Kąt alfa [°]</option><option value="clearanceMm">Luz [mm]</option><option value="k">Stosunek skoków k</option></select></label>
+<label style="flex:1">Metryka <select id="sweepMetric"><option value="netPowerKw">Moc netto [kW]</option><option value="netTorqueNm">Moment netto [Nm]</option><option value="etaNet">Sprawność netto</option><option value="pmaxBar">Ciśnienie maks. [bar]</option><option value="tmaxK">Temperatura maks. [K]</option><option value="bsfcGKwh">BSFC [g/kWh]</option></select></label></div>
+<div class="row"><label style="flex:1">Od <input id="sweepStart" type="number" step="any" style="width:100%"></label><label style="flex:1">Do <input id="sweepEnd" type="number" step="any" style="width:100%"></label><label style="flex:1">Punkty <input id="sweepPoints" type="number" min="1" max="500" value="9" style="width:100%"></label></div>
+<div class="row"><button id="runSweep">Analizuj zakres</button><button id="downloadSweepCsv" disabled>Pobierz CSV</button><button id="downloadSweepJson" disabled>Pobierz JSON</button></div>
+<div class="legend" id="sweepStatus" aria-live="polite">Zakres obejmuje oba końce; maksymalnie 500 punktów.</div><canvas id="sweepChart" width="520" height="230" aria-label="Wykres analizy wrażliwości"></canvas>
 <div class="row"><button id="presetEco">Preset: ekonomiczny</button><button id="presetSport">Preset: sport</button></div>
 <p class="legend">Suwaki przeliczają cały cykl: przepływ przez okna i zawór obrotowy, przepłukiwanie
 i zwarcie ładunku, dwustopniowe wydzielanie ciepła Wiebego, straty do ścianek, praca indykowana,
@@ -100,7 +108,7 @@ Koncepcja: Piotr Mężyk, rozwój z dr. Adamem Ciesiołkiewiczem, Politechnika �
 </footer>
 <script type="module">
 import { runCycle, geometry, sliderCrank, DEFAULTS } from "./sim.mjs";
-import { runBatch, exportCsv, exportJson } from "./stats.mjs";
+import { runBatch, exportCsv, exportJson, runSensitivity, exportSensitivityCsv, exportSensitivityJson } from "./stats.mjs";
 import { compareBatches, exportComparisonMarkdown } from "./stats.mjs";
 import { exportScenario, importScenario } from "./scenario.mjs";
 const $ = id => document.getElementById(id);
@@ -108,6 +116,7 @@ let params = { ...DEFAULTS };
 let result = runCycle(params, { stepDeg: 0.5 });
 let batchResult = null;
 let comparisonResult = null;
+let sensitivityResult = null;
 let deg = 330, playing = true, slow = 1, last = performance.now();
 const particles = Array.from({length: 260}, () => ({x: Math.random(), y: Math.random(), vx:0, vy:0, life: Math.random()}));
 function readControls(){
@@ -187,6 +196,18 @@ $("runCompare").onclick = () => {
 };
 $("downloadReport").onclick = () => { if (comparisonResult) download("m4plus2-comparison.md", exportComparisonMarkdown(comparisonResult, { a: "bieżące ustawienia", b: "wariant B" }), "text/markdown;charset=utf-8"); };
 $("downloadCompareJson").onclick = () => { if (comparisonResult) download("m4plus2-comparison.json", JSON.stringify(comparisonResult, null, 2), "application/json;charset=utf-8"); };
+const sweepDefaults = { rpm2:[600,7000], boostBar:[1,2.6], lambda:[0.7,1.8], alphaDeg:[20,60], clearanceMm:[8,34], k:[0.51,0.99] };
+function updateSweepBounds(){ const [a,b]=sweepDefaults[$("sweepParam").value]; $("sweepStart").min=a; $("sweepStart").max=b; $("sweepEnd").min=a; $("sweepEnd").max=b; $("sweepStart").value=a; $("sweepEnd").value=b; }
+$("sweepParam").onchange=updateSweepBounds; updateSweepBounds();
+$("runSweep").onclick=()=>{ try {
+  sensitivityResult=runSensitivity(params,{parameter:$("sweepParam").value,metric:$("sweepMetric").value,start:Number($("sweepStart").value),end:Number($("sweepEnd").value),points:Number($("sweepPoints").value),stepDeg:1});
+  const x=sensitivityResult.best, w=sensitivityResult.worst, fmt=v=>Number.isFinite(v)?v.toFixed(3):"—";
+  $("sweepStatus").textContent=`${sensitivityResult.points} punktów. Średnia: ${fmt(sensitivityResult.summary.mean)}; najlepszy: ${fmt(x?.value)} → ${fmt(x?.[sensitivityResult.metric])}; najgorszy: ${fmt(w?.value)} → ${fmt(w?.[sensitivityResult.metric])}.`;
+  drawSweep(); $("downloadSweepCsv").disabled=false; $("downloadSweepJson").disabled=false;
+ } catch(error){ $("sweepStatus").textContent=error.message||"Nie udało się przeprowadzić analizy."; } };
+$("downloadSweepCsv").onclick=()=>{if(sensitivityResult)download("m4plus2-sensitivity.csv",exportSensitivityCsv(sensitivityResult),"text/csv;charset=utf-8");};
+$("downloadSweepJson").onclick=()=>{if(sensitivityResult)download("m4plus2-sensitivity.json",exportSensitivityJson(sensitivityResult),"application/json;charset=utf-8");};
+function drawSweep(){ if(!sensitivityResult)return; const c=$("sweepChart"),x=c.getContext("2d"),W=c.width,H=c.height,pad=42,rows=sensitivityResult.results; x.clearRect(0,0,W,H); const ys=rows.map(r=>r[sensitivityResult.metric]).filter(Number.isFinite); if(!ys.length)return; let lo=Math.min(...ys),hi=Math.max(...ys); if(lo===hi){lo-=1;hi+=1;} const x0=rows[0].value,x1=rows.at(-1).value; x.strokeStyle="#30363d";x.strokeRect(pad,12,W-pad-12,H-pad-30);x.strokeStyle="#58a6ff";x.lineWidth=2;x.beginPath();rows.forEach((r,i)=>{const px=pad+(x1===x0?0.5:i/(rows.length-1))*(W-pad-20),py=H-28-(r[sensitivityResult.metric]-lo)/(hi-lo)*(H-48);i?x.lineTo(px,py):x.moveTo(px,py);});x.stroke();x.fillStyle="#8b949e";x.font="12px system-ui";x.fillText(`${lo.toFixed(2)} – ${hi.toFixed(2)} ${sensitivityResult.metric}`,pad,24);x.fillText(`${x0} – ${x1} ${sensitivityResult.parameter}`,pad,H-8); }
 function traceAt(d){
   const t = result.trace; let best = t[0];
   for (const x of t) if (Math.abs(x.deg-d) < Math.abs(best.deg-d)) best = x;

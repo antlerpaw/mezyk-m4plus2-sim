@@ -1,7 +1,7 @@
 import assert from "node:assert";
 import { sliderCrank, geometry, volumeRange, runCycle, normalizeParams, DEFAULTS } from "../sim.mjs";
-import { runBatch, summarize, exportCsv, exportJson, compareBatches, exportComparisonMarkdown } from "../stats.mjs";
-import { exportScenario, importScenario } from "../scenario.mjs";
+import { runBatch, summarize, exportCsv, exportJson, compareBatches, exportComparisonMarkdown, runSensitivity, exportSensitivityCsv, exportSensitivityJson } from "../stats.mjs";
+import { exportScenario, importScenario, validateSweep } from "../scenario.mjs";
 let n = 0; const ok = (c, m) => { assert.ok(c, m); n++; };
 // exact slider-crank at TDC/BDC
 ok(Math.abs(sliderCrank(0, 0.043, 0.14) - 0.183) < 1e-9, "TDC reach");
@@ -133,4 +133,29 @@ for (const [text, expected] of [
 let blankNameRejected = false;
 try { exportScenario(DEFAULTS, "  "); } catch (error) { blankNameRejected = error.message.includes("niepustym tekstem"); }
 ok(blankNameRejected, "scenario export rejects blank name");
+const onePoint = runSensitivity(DEFAULTS, { parameter: "boostBar", metric: "netPowerKw", start: 1.45, end: 2, points: 1, stepDeg: 30 });
+ok(onePoint.results.length === 1 && onePoint.results[0].value === 1.45 && onePoint.best === onePoint.worst, "one point sweep evaluates the start value exactly");
+ok(onePoint.summary.count === 1 && onePoint.best.parameter === "boostBar", "one point sweep aggregates and identifies extrema");
+const monotonic = runSensitivity(DEFAULTS, { parameter: "rpm2", metric: "netPowerKw", start: 1000, end: 3000, points: 3, stepDeg: 30 });
+ok(monotonic.results[0].netPowerKw < monotonic.results[1].netPowerKw && monotonic.results[1].netPowerKw < monotonic.results[2].netPowerKw, "simple boost sweep is monotonic in net power");
+ok(monotonic.best.value === 3000 && monotonic.worst.value === 1000, "sweep detects best and worst metric points");
+const bsfcSweep = runSensitivity(DEFAULTS, { parameter: "lambda", metric: "bsfcGKwh", start: 0.8, end: 1.2, points: 2, stepDeg: 30 });
+ok(bsfcSweep.best.bsfcGKwh <= bsfcSweep.worst.bsfcGKwh, "lower BSFC is treated as better");
+for (const [options, expected] of [
+  [{ parameter: "boostBar", start: 1, end: 2, points: 0 }, "Liczba punktów"],
+  [{ parameter: "boostBar", start: 2, end: 1, points: 3 }, "Początek zakresu"],
+  [{ parameter: "notAParameter", start: 1, end: 2, points: 3 }, "Wybierz parametr"],
+  [{ parameter: "boostBar", start: NaN, end: 2, points: 3 }, "skończoną liczbą"],
+  [{ parameter: "rpm2", start: 0, end: 2, points: 3 }, "zakresie"],
+  [{ parameter: "boostBar", start: 1, end: 2, points: 501 }, "od 1 do 500"],
+]) {
+  let message = "";
+  try { validateSweep(DEFAULTS, options); } catch (error) { message = error.message; }
+  ok(message.includes(expected), `sweep validation: ${expected}`);
+}
+const emptyRange = runSensitivity(DEFAULTS, { parameter: "boostBar", start: 1.5, end: 1.5, points: 4, stepDeg: 30 });
+ok(emptyRange.results.length === 4 && emptyRange.results.every(row => row.value === 1.5), "zero-width range is valid and has repeated points");
+const sensitivityCsv = exportSensitivityCsv(monotonic), sensitivityJson = exportSensitivityJson(monotonic);
+ok(sensitivityCsv.startsWith("point,parameter,value,") && sensitivityCsv.split("\r\n").length === 5, "sensitivity CSV exports header and all rows");
+ok(JSON.parse(sensitivityJson).best.value === 3000 && sensitivityJson.includes('"summary"'), "sensitivity JSON exports results and aggregate");
 console.log(`PASS ${n}/${n}  CR=${s.cr.toFixed(1)} disp=${s.displacementCc.toFixed(0)}cc pmax=${s.pmaxBar.toFixed(0)}bar etaNet=${(100*s.etaNet).toFixed(1)}% P=${s.netPowerKw.toFixed(1)}kW`);
