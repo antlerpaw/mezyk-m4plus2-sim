@@ -88,6 +88,40 @@ export function runSensitivity(input = DEFAULTS, options = {}) {
     baseParams: params, results, summary, best, worst };
 }
 
+// Rank numeric controls by local, dimensionless response around the current point.
+export function runLocalSensitivity(input = DEFAULTS, options = {}) {
+  const params = normalizeParams(input);
+  const metric = options.metric ?? "netPowerKw";
+  if (!METRICS.includes(metric)) throw new Error("Nieznana metryka analizy wrażliwości.");
+  const fraction = Number(options.fraction ?? 0.05);
+  if (!Number.isFinite(fraction) || fraction <= 0 || fraction > 0.5) throw new Error("Krok względny musi być większy od 0 i najwyżej 50%.");
+  const base = runCycle(params, { stepDeg: options.stepDeg }).summary[metric];
+  const rows = Object.keys(params).filter(key => typeof params[key] === "number").map(parameter => {
+    const value = params[parameter], delta = Math.max(Math.abs(value) * fraction, fraction);
+    const lowParams = normalizeParams({ ...params, [parameter]: value - delta });
+    const highParams = normalizeParams({ ...params, [parameter]: value + delta });
+    const lowValue = lowParams[parameter], highValue = highParams[parameter];
+    const lowMetric = runCycle(lowParams, { stepDeg: options.stepDeg }).summary[metric];
+    const highMetric = runCycle(highParams, { stepDeg: options.stepDeg }).summary[metric];
+    const span = highValue - lowValue;
+    const slope = span > 0 && Number.isFinite(lowMetric) && Number.isFinite(highMetric) ? (highMetric - lowMetric) / span : null;
+    const elasticity = slope !== null && value !== 0 && Number.isFinite(base) && base !== 0 ? slope * value / base : null;
+    return { parameter, label: PARAMETER_LABELS[parameter] ?? parameter, value, lowValue, highValue, lowMetric, baseMetric: base, highMetric,
+      slope, elasticity, impactPct: elasticity === null ? null : Math.abs(elasticity) * 100 };
+  });
+  rows.sort((a, b) => (b.impactPct ?? -1) - (a.impactPct ?? -1));
+  return { metric, fraction, baseParams: params, baseMetric: base, results: rows };
+}
+
+export function exportLocalSensitivityCsv(profile) {
+  const keys = ["parameter", "label", "value", "lowValue", "highValue", "lowMetric", "baseMetric", "highMetric", "slope", "elasticity", "impactPct"];
+  return [keys.join(","), ...profile.results.map(row => keys.map(key => safeCell(row[key])).join(","))].join("\r\n") + "\r\n";
+}
+
+export function exportLocalSensitivityJson(profile) {
+  return JSON.stringify(profile, (_key, value) => typeof value === "number" && !Number.isFinite(value) ? null : value, 2);
+}
+
 // Evaluate a deterministic two-parameter operating map on an inclusive grid.
 export function runOperatingMap(input = DEFAULTS, options = {}) {
   const params = normalizeParams(input);

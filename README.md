@@ -52,9 +52,12 @@ not confirmed by this model; the default operating point gives roughly
   intervals. Markdown, Polish-labelled CSV, and JSON reports are available;
   CSV/JSON include both parameter sets and their diff. The intervals describe
   model run-to-run variability, not experimental accuracy. The default repeat
-  seed is `pex i senis`.
+  default repeat seed is `m4plus2-demo`.
 - Scenario settings can be exported and imported as versioned JSON. Imports
   validate every simulation parameter and report actionable errors in Polish.
+- Local sensitivity profile perturbs each numeric parameter in both directions
+  around the current operating point, ranks the dimensionless elasticity and
+  reports the metric range. CSV and JSON downloads retain the full profile.
 
 ## Run / test
 

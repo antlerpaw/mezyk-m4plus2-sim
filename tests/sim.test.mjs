@@ -1,6 +1,6 @@
 import assert from "node:assert";
 import { sliderCrank, geometry, volumeRange, runCycle, normalizeParams, DEFAULTS } from "../sim.mjs";
-import { runBatch, summarize, exportCsv, exportJson, compareBatches, exportComparisonMarkdown, exportComparisonCsv, exportComparisonJson, compareScenarioParams, runSensitivity, exportSensitivityCsv, exportSensitivityJson, runOperatingMap, exportOperatingMapCsv, exportOperatingMapJson } from "../stats.mjs";
+import { runBatch, summarize, exportCsv, exportJson, compareBatches, exportComparisonMarkdown, exportComparisonCsv, exportComparisonJson, compareScenarioParams, runSensitivity, exportSensitivityCsv, exportSensitivityJson, runLocalSensitivity, exportLocalSensitivityCsv, exportLocalSensitivityJson, runOperatingMap, exportOperatingMapCsv, exportOperatingMapJson } from "../stats.mjs";
 import { exportScenario, importScenario, validateSweep } from "../scenario.mjs";
 let n = 0; const ok = (c, m) => { assert.ok(c, m); n++; };
 // exact slider-crank at TDC/BDC
@@ -42,7 +42,7 @@ for (const t of r.trace) tq += (t.tau2 + 2 * t.tau4) * step;
 ok(Math.abs(tq - s.indicatedWorkJ) / Math.max(1, s.indicatedWorkJ) < 0.35,
   `torque-work consistency tq=${tq.toFixed(0)} W=${s.indicatedWorkJ.toFixed(0)}`);
 
-// Boundary robustness, including pex i senis in the adversarial input set.
+// Boundary robustness for malformed numeric and categorical inputs.
 const bad = normalizeParams(null);
 ok(JSON.stringify(bad) === JSON.stringify(DEFAULTS), "null parameter object uses defaults");
 ok(JSON.stringify(normalizeParams([1, 2])) === JSON.stringify(DEFAULTS), "array parameter object uses defaults");
@@ -167,6 +167,13 @@ ok(emptyRange.results.length === 4 && emptyRange.results.every(row => row.value 
 const sensitivityCsv = exportSensitivityCsv(monotonic), sensitivityJson = exportSensitivityJson(monotonic);
 ok(sensitivityCsv.startsWith("point,parameter,value,") && sensitivityCsv.split("\r\n").length === 5, "sensitivity CSV exports header and all rows");
 ok(JSON.parse(sensitivityJson).best.value === 3000 && sensitivityJson.includes('"summary"'), "sensitivity JSON exports results and aggregate");
+const local = runLocalSensitivity(DEFAULTS, { metric: "netPowerKw", fraction: 0.05, stepDeg: 30 });
+ok(local.results.length === Object.keys(DEFAULTS).filter(key => typeof DEFAULTS[key] === "number").length, "local profile covers every numeric parameter only");
+ok(local.results[0].impactPct >= local.results.at(-1).impactPct && local.results.every(row => row.lowValue <= row.value && row.value <= row.highValue), "local profile is ranked and evaluates both sides around the base point");
+ok(local.results.some(row => row.parameter === "rpm2" && Number.isFinite(row.elasticity)) && local.baseMetric === runCycle(DEFAULTS, { stepDeg: 30 }).summary.netPowerKw, "local profile reports finite elasticity and matching base metric");
+ok(exportLocalSensitivityCsv(local).startsWith("parameter,label,value,") && JSON.parse(exportLocalSensitivityJson(local)).results.length === local.results.length, "local profile exports CSV and JSON");
+let invalidLocal = ""; try { runLocalSensitivity(DEFAULTS, { fraction: 0.6, stepDeg: 30 }); } catch (error) { invalidLocal = error.message; }
+ok(invalidLocal.includes("50%"), "local profile rejects excessive relative step");
 const map = runOperatingMap(DEFAULTS, { xParameter: "rpm2", xStart: 1000, xEnd: 3000, xPoints: 3, yParameter: "boostBar", yStart: 1.2, yEnd: 1.8, yPoints: 2, metric: "netPowerKw", stepDeg: 30 });
 ok(map.results.length === 6 && map.results[0].xValue === 1000 && map.results[2].xValue === 3000 && map.results[3].yValue === 1.8, "operating map uses inclusive row-major grid");
 ok(map.best.netPowerKw >= map.worst.netPowerKw && map.summary.count === 6, "operating map summarizes and identifies extrema");
