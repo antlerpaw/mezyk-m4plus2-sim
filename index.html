@@ -50,6 +50,7 @@ Lewy tłok: moduł 2-suwowy. Prawy tłok: moduł 4-suwowy, wał 2x szybciej, prz
 <div class="card"><b>Ciśnienie i momenty wałów</b><canvas id="pt" width="520" height="340"></canvas>
 <div class="legend">Pomarańczowy: ciśnienie. Niebieski: moment wału 2-suwu. Zielony: moment wału 4-suwu.</div></div>
 </div>
+<div class="card" style="margin-top:14px"><b>Przebieg cyklu</b><p class="legend">Fazy i maksima wynikają z próbek modelu, a nie z pomiarów. Początek i koniec fazy mają dokładność kroku obliczeń.</p><div id="cycleAnalysis" aria-live="polite"></div><div class="row"><button id="cycleCsv">Pobierz przebieg CSV</button><button id="cycleJson">Pobierz analizę JSON</button></div><div class="legend">CSV zawiera próbki w kolejności obliczeń; JSON zawiera także ustawienia, podsumowanie, fazy i maksima.</div></div>
 </section>
 <aside class="card">
 <div class="row">
@@ -122,6 +123,7 @@ import { runCycle, geometry, sliderCrank, DEFAULTS } from "./sim.mjs";
 import { runBatch, exportCsv, exportJson, runSensitivity, exportSensitivityCsv, exportSensitivityJson, runLocalSensitivity, exportLocalSensitivityCsv, exportLocalSensitivityJson, runOperatingMap, exportOperatingMapCsv, exportOperatingMapJson } from "./stats.mjs";
 import { compareBatches, exportComparisonMarkdown, exportComparisonCsv, exportComparisonJson } from "./stats.mjs";
 import { exportScenario, importScenario } from "./scenario.mjs";
+import { analyzeCycle, exportCycleCsv, exportCycleJson } from "./cycle-analysis.mjs";
 const $ = id => document.getElementById(id);
 let params = { ...DEFAULTS };
 let result = runCycle(params, { stepDeg: 0.5 });
@@ -141,6 +143,23 @@ function readControls(){
   params.fuel = $("fuel").value; params.hcci = $("hcci").checked;
   result = runCycle(params, { stepDeg: 0.5 });
   renderStats();
+  renderCycleAnalysis();
+}
+function renderCycleAnalysis(){
+  const report = analyzeCycle(result), fmt = value => Number.isFinite(value) ? value.toFixed(1) : "—";
+  const peaks = report.analysis.peaks;
+  const container = $("cycleAnalysis");
+  container.replaceChildren();
+  const summary = document.createElement("p");
+  summary.textContent = `Maksymalne ciśnienie: ${fmt(peaks.pressure?.value)} bar przy ${fmt(peaks.pressure?.deg)}°; temperatura: ${fmt(peaks.temperature?.value)} K przy ${fmt(peaks.temperature?.deg)}°. Liczba próbek: ${report.analysis.sampleCount}.`;
+  container.append(summary);
+  const list = document.createElement("ol");
+  for (const segment of report.analysis.segments) {
+    const item = document.createElement("li");
+    item.textContent = `${segment.label}: ${fmt(segment.startDeg)}° → ${fmt(segment.endDeg)}°, czas kątowy ${fmt(segment.durationDeg)}°`;
+    list.append(item);
+  }
+  container.append(list);
 }
 function renderStats(){
   const s = result.summary;
@@ -169,6 +188,8 @@ function download(name, content, type){
   const a = document.createElement("a"); a.href = url; a.download = name; a.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
+$("cycleCsv").onclick = () => download("m4plus2-cykl.csv", exportCycleCsv(result), "text/csv;charset=utf-8");
+$("cycleJson").onclick = () => download("m4plus2-cykl.json", exportCycleJson(result), "application/json;charset=utf-8");
 $("runBatch").onclick = () => {
   const count = Math.min(1000, Math.max(1, Math.trunc(Number($("batchCount").value) || 25)));
   $("batchCount").value = count;

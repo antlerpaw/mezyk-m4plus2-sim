@@ -55,6 +55,7 @@ not confirmed by this model; the default operating point gives roughly
   default repeat seed is `m4plus2-demo`.
 - Scenario settings can be exported and imported as versioned JSON. Imports
   validate every simulation parameter and report actionable errors in Polish.
+- Cycle analysis groups consecutive sampled phases in integration order, reports their angular durations and sampled pressure, temperature and shaft-torque peaks, and exports the full trace as CSV or a versioned JSON report with settings and summary. Phase boundaries have the resolution of the simulation step and angles wrap at 360°.
 - Local sensitivity profile perturbs each numeric parameter in both directions
   around the current operating point, ranks the dimensionless elasticity and
   reports the metric range. CSV and JSON downloads retain the full profile.

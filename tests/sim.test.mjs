@@ -2,6 +2,7 @@ import assert from "node:assert";
 import { sliderCrank, geometry, volumeRange, runCycle, normalizeParams, DEFAULTS } from "../sim.mjs";
 import { runBatch, summarize, exportCsv, exportJson, compareBatches, exportComparisonMarkdown, exportComparisonCsv, exportComparisonJson, compareScenarioParams, runSensitivity, exportSensitivityCsv, exportSensitivityJson, runLocalSensitivity, exportLocalSensitivityCsv, exportLocalSensitivityJson, runOperatingMap, exportOperatingMapCsv, exportOperatingMapJson } from "../stats.mjs";
 import { exportScenario, importScenario, validateSweep } from "../scenario.mjs";
+import { analyzeCycle, exportCycleCsv, exportCycleJson } from "../cycle-analysis.mjs";
 let n = 0; const ok = (c, m) => { assert.ok(c, m); n++; };
 // exact slider-crank at TDC/BDC
 ok(Math.abs(sliderCrank(0, 0.043, 0.14) - 0.183) < 1e-9, "TDC reach");
@@ -184,4 +185,17 @@ for (const [opts, expected] of [
   [{ xParameter: "rpm2", xStart: 1, xEnd: 2, xPoints: 2, yParameter: "rpm2", yStart: 3, yEnd: 4, yPoints: 2 }, "dwa różne"],
   [{ xParameter: "rpm2", xStart: 1, xEnd: 2, xPoints: 21, yParameter: "boostBar", yStart: 1, yEnd: 2, yPoints: 20 }, "400 punktów"],
 ]) { let message = ""; try { runOperatingMap(DEFAULTS, { ...opts, stepDeg: 30 }); } catch (error) { message = error.message; } ok(message.includes(expected), `operating map validation: ${expected}`); }
+const cycleReport = analyzeCycle(r);
+ok(cycleReport.analysis.sampleCount === r.trace.length && Math.abs(cycleReport.analysis.durationDeg - 360) < 1e-8, "cycle analysis covers one full revolution");
+ok(cycleReport.analysis.segments.some(segment => segment.startDeg > segment.endDeg) && Math.abs(cycleReport.analysis.segments.reduce((sum, segment) => sum + segment.durationDeg, 0) - 360) < 1e-8, "phase intervals account for the angle wrap");
+ok(cycleReport.analysis.segments.every((segment, i, all) => i === 0 || segment.phase !== all[i - 1].phase && Math.abs(segment.startOffsetDeg - (all[i - 1].startOffsetDeg + all[i - 1].durationDeg)) < 1e-8), "phase intervals are contiguous and merged");
+ok(cycleReport.analysis.peaks.pressure.value === s.pmaxBar && cycleReport.analysis.peaks.temperature.value === s.tmaxK, "sampled peak values match the cycle summary");
+const cycleJson = JSON.parse(exportCycleJson(r));
+ok(cycleJson.format === "antlerpaw-m4plus2-cycle" && cycleJson.params.rpm2 === DEFAULTS.rpm2 && cycleJson.trace.length === r.trace.length && cycleJson.analysis.segments.length > 1, "cycle JSON retains parameters, analysis and complete trace");
+const cycleCsv = exportCycleCsv(r).trimEnd().split("\r\n");
+ok(cycleCsv.length === r.trace.length + 1 && cycleCsv[0] === "deg,theta4Deg,volumeCc,pBar,T,tau2,tau4,exhOpen,intOpen,fresh,burned,phase,lenMm" && cycleCsv[1].split(",")[0] === String(r.trace[0].deg), "cycle CSV has all samples in integration order");
+const missingPeak = { ...r, summary: { ...s, bsfcGKwh: Infinity }, trace: r.trace.map(row => ({ ...row, tau4: NaN })) };
+ok(analyzeCycle(missingPeak).analysis.peaks.torque4 === null && JSON.parse(exportCycleJson(missingPeak)).summary.bsfcGKwh === null && exportCycleCsv(missingPeak).split("\r\n")[1].split(",")[6] === "", "cycle exports handle unavailable values");
+assert.throws(() => analyzeCycle({ trace: [] }), /Brak pełnego przebiegu/);
+assert.throws(() => analyzeCycle({ ...r, trace: [r.trace[0], r.trace[0]] }), /Nieprawidłowy krok/);
 console.log(`PASS ${n}/${n}  CR=${s.cr.toFixed(1)} disp=${s.displacementCc.toFixed(0)}cc pmax=${s.pmaxBar.toFixed(0)}bar etaNet=${(100*s.etaNet).toFixed(1)}% P=${s.netPowerKw.toFixed(1)}kW`);
