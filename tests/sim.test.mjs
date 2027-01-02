@@ -186,6 +186,17 @@ for (const [opts, expected] of [
   [{ xParameter: "rpm2", xStart: 1, xEnd: 2, xPoints: 21, yParameter: "boostBar", yStart: 1, yEnd: 2, yPoints: 20 }, "400 punktów"],
 ]) { let message = ""; try { runOperatingMap(DEFAULTS, { ...opts, stepDeg: 30 }); } catch (error) { message = error.message; } ok(message.includes(expected), `operating map validation: ${expected}`); }
 const cycleReport = analyzeCycle(r);
+ok(Math.abs(cycleReport.analysis.workJ - s.indicatedWorkJ) < 1e-8 && Math.abs(cycleReport.analysis.segments.reduce((sum, segment) => sum + segment.workJ, 0) - s.indicatedWorkJ) < 1e-8, "phase work sums to simulated indicated work");
+const workFixture = { params: DEFAULTS, summary: {}, trace: [
+  { deg: 350, phase: "expansion", pBar: 10, volumeCc: 100 },
+  { deg: 0, phase: "compression", pBar: 20, volumeCc: 110 },
+  { deg: 10, phase: "compression", pBar: 30, volumeCc: 105 },
+] };
+const fixtureWork = analyzeCycle(workFixture).analysis;
+ok(fixtureWork.segments[0].workJ === 10 && fixtureWork.segments[1].workJ === -10 && fixtureWork.workJ === 0, "phase work uses left pressure, signed volume change and angle wrap");
+const unavailableWork = analyzeCycle({ ...workFixture, trace: workFixture.trace.map((row, i) => i === 1 ? { ...row, volumeCc: NaN } : row) }).analysis;
+ok(unavailableWork.workJ === null && unavailableWork.segments.every(segment => segment.workJ === null), "missing volume marks affected work unavailable");
+ok(JSON.parse(exportCycleJson(workFixture)).analysis.segments[0].workJ === 10, "cycle JSON exports phase work");
 ok(cycleReport.analysis.sampleCount === r.trace.length && Math.abs(cycleReport.analysis.durationDeg - 360) < 1e-8, "cycle analysis covers one full revolution");
 ok(cycleReport.analysis.segments.some(segment => segment.startDeg > segment.endDeg) && Math.abs(cycleReport.analysis.segments.reduce((sum, segment) => sum + segment.durationDeg, 0) - 360) < 1e-8, "phase intervals account for the angle wrap");
 ok(cycleReport.analysis.segments.every((segment, i, all) => i === 0 || segment.phase !== all[i - 1].phase && Math.abs(segment.startOffsetDeg - (all[i - 1].startOffsetDeg + all[i - 1].durationDeg)) < 1e-8), "phase intervals are contiguous and merged");

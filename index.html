@@ -50,7 +50,7 @@ Lewy tłok: moduł 2-suwowy. Prawy tłok: moduł 4-suwowy, wał 2x szybciej, prz
 <div class="card"><b>Ciśnienie i momenty wałów</b><canvas id="pt" width="520" height="340"></canvas>
 <div class="legend">Pomarańczowy: ciśnienie. Niebieski: moment wału 2-suwu. Zielony: moment wału 4-suwu.</div></div>
 </div>
-<div class="card" style="margin-top:14px"><b>Przebieg cyklu</b><p class="legend">Fazy i maksima wynikają z próbek modelu, a nie z pomiarów. Początek i koniec fazy mają dokładność kroku obliczeń.</p><div id="cycleAnalysis" aria-live="polite"></div><div class="row"><button id="cycleCsv">Pobierz przebieg CSV</button><button id="cycleJson">Pobierz analizę JSON</button></div><div class="legend">CSV zawiera próbki w kolejności obliczeń; JSON zawiera także ustawienia, podsumowanie, fazy i maksima.</div></div>
+<div class="card" style="margin-top:14px"><b>Przebieg cyklu</b><p class="legend">Fazy i maksima wynikają z próbek modelu, a nie z pomiarów. Początek i koniec fazy mają dokładność kroku obliczeń. Praca indykowana p·ΔV jest dodatnia przy rozprężaniu, ujemna przy sprężaniu i nie obejmuje tarcia.</p><div id="cycleAnalysis" aria-live="polite"></div><div class="row"><button id="cycleCsv">Pobierz przebieg CSV</button><button id="cycleJson">Pobierz analizę JSON</button></div><div class="legend">CSV zawiera próbki w kolejności obliczeń; JSON zawiera także ustawienia, podsumowanie, fazy i maksima.</div></div>
 </section>
 <aside class="card">
 <div class="row">
@@ -151,12 +151,12 @@ function renderCycleAnalysis(){
   const container = $("cycleAnalysis");
   container.replaceChildren();
   const summary = document.createElement("p");
-  summary.textContent = `Maksymalne ciśnienie: ${fmt(peaks.pressure?.value)} bar przy ${fmt(peaks.pressure?.deg)}°; temperatura: ${fmt(peaks.temperature?.value)} K przy ${fmt(peaks.temperature?.deg)}°. Liczba próbek: ${report.analysis.sampleCount}.`;
+  summary.textContent = `Maksymalne ciśnienie: ${fmt(peaks.pressure?.value)} bar przy ${fmt(peaks.pressure?.deg)}°; temperatura: ${fmt(peaks.temperature?.value)} K przy ${fmt(peaks.temperature?.deg)}°. Praca indykowana: ${fmt(report.analysis.workJ)} J. Liczba próbek: ${report.analysis.sampleCount}.`;
   container.append(summary);
   const list = document.createElement("ol");
   for (const segment of report.analysis.segments) {
     const item = document.createElement("li");
-    item.textContent = `${segment.label}: ${fmt(segment.startDeg)}° → ${fmt(segment.endDeg)}°, czas kątowy ${fmt(segment.durationDeg)}°`;
+    item.textContent = `${segment.label}: ${fmt(segment.startDeg)}° → ${fmt(segment.endDeg)}°, czas kątowy ${fmt(segment.durationDeg)}°, praca ${fmt(segment.workJ)} J`;
     list.append(item);
   }
   container.append(list);

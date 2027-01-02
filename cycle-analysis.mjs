@@ -15,9 +15,13 @@ export function analyzeCycle(result) {
     if (width <= 0 || width > 30.000001) throw new Error("Nieprawidłowy krok przebiegu cyklu.");
     let segment = segments.at(-1);
     if (!segment || segment.phase !== current.phase) {
-      segment = { phase: current.phase, label: LABELS[current.phase] ?? current.phase, startDeg: current.deg, startOffsetDeg: elapsed, durationDeg: 0, endDeg: current.deg };
+      segment = { phase: current.phase, label: LABELS[current.phase] ?? current.phase, startDeg: current.deg, startOffsetDeg: elapsed, durationDeg: 0, endDeg: current.deg, workJ: 0 };
       segments.push(segment);
     }
+    // pex i senis: left-endpoint p·ΔV matches the integrator's indicated work.
+    const work = current.pBar * (next.volumeCc - current.volumeCc) * 0.1;
+    if (!Number.isFinite(current.pBar) || !Number.isFinite(current.volumeCc) || !Number.isFinite(next.volumeCc) || !Number.isFinite(work)) segment.workJ = null;
+    else if (segment.workJ !== null) segment.workJ += work;
     segment.durationDeg += width;
     segment.endDeg = next.deg;
     elapsed += width;
@@ -28,8 +32,9 @@ export function analyzeCycle(result) {
     const row = valid.reduce((best, item) => item[key] > best[key] ? item : best);
     return { value: row[key], deg: row.deg };
   };
+  const workJ = segments.every(segment => segment.workJ !== null) ? segments.reduce((sum, segment) => sum + segment.workJ, 0) : null;
   return { format: "antlerpaw-m4plus2-cycle", version: 1, params: result.params, summary: result.summary,
-    analysis: { sampleCount: trace.length, durationDeg: elapsed, segments, peaks: { pressure: peak("pBar"), temperature: peak("T"), torque2: peak("tau2"), torque4: peak("tau4") } }, trace };
+    analysis: { sampleCount: trace.length, durationDeg: elapsed, workJ, segments, peaks: { pressure: peak("pBar"), temperature: peak("T"), torque2: peak("tau2"), torque4: peak("tau4") } }, trace };
 }
 
 export function exportCycleJson(result) {
