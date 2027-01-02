@@ -1,4 +1,5 @@
 import assert from "node:assert";
+import { runConvergence, exportConvergenceCsv, exportConvergenceJson } from "../convergence.mjs";
 import { sliderCrank, geometry, volumeRange, runCycle, normalizeParams, DEFAULTS } from "../sim.mjs";
 import { runBatch, summarize, exportCsv, exportJson, compareBatches, exportComparisonMarkdown, exportComparisonCsv, exportComparisonJson, compareScenarioParams, runSensitivity, exportSensitivityCsv, exportSensitivityJson, runLocalSensitivity, exportLocalSensitivityCsv, exportLocalSensitivityJson, runOperatingMap, exportOperatingMapCsv, exportOperatingMapJson } from "../stats.mjs";
 import { exportScenario, importScenario, validateSweep } from "../scenario.mjs";
@@ -209,4 +210,17 @@ const missingPeak = { ...r, summary: { ...s, bsfcGKwh: Infinity }, trace: r.trac
 ok(analyzeCycle(missingPeak).analysis.peaks.torque4 === null && JSON.parse(exportCycleJson(missingPeak)).summary.bsfcGKwh === null && exportCycleCsv(missingPeak).split("\r\n")[1].split(",")[6] === "", "cycle exports handle unavailable values");
 assert.throws(() => analyzeCycle({ trace: [] }), /Brak pełnego przebiegu/);
 assert.throws(() => analyzeCycle({ ...r, trace: [r.trace[0], r.trace[0]] }), /Nieprawidłowy krok/);
+const convergence = runConvergence(DEFAULTS);
+ok(convergence.results.map(row => row.stepDeg).join(",") === "2,1,0.5,0.25", "convergence uses nested full-revolution steps");
+ok(convergence.results.every(row => row.metrics.netPowerKw === runCycle(DEFAULTS, { stepDeg: row.stepDeg }).summary.netPowerKw), "convergence metrics match independent cycle runs");
+const coarse = convergence.results[0].metrics.netPowerKw, next = convergence.results[1];
+ok(next.changes.netPowerKw.difference === next.metrics.netPowerKw - coarse && next.changes.netPowerKw.relativePct === 100 * (next.metrics.netPowerKw - coarse) / Math.abs(coarse), "successive signed and relative differences");
+ok(convergence.results[0].changes.netPowerKw.difference === null && convergence.results[0].changes.netPowerKw.relativePct === null, "first step has no previous comparison");
+ok(JSON.stringify(convergence) === JSON.stringify(runConvergence(DEFAULTS)), "convergence reproducible");
+const convergenceJson = JSON.parse(exportConvergenceJson(convergence));
+ok(convergenceJson.params.rpm2 === DEFAULTS.rpm2 && convergenceJson.results.length === 4 && convergenceJson.version === 1, "convergence JSON retains settings and all results");
+const convergenceCsv = exportConvergenceCsv(convergence).trimEnd().split("\r\n");
+ok(convergenceCsv.length === 5 && convergenceCsv[0].includes("netPowerKw_difference,netPowerKw_relativePct") && convergenceCsv[1].includes(",,,"), "convergence CSV retains rows and blank initial changes");
+const noPower = runConvergence({ ...DEFAULTS, fuel: "diesel", hcci: true, boostBar: 0.1, rpm2: 20000 });
+ok(noPower.results.some(row => row.metrics.bsfcGKwh === null) && noPower.results.every(row => row.metrics.bsfcGKwh !== null || row.changes.bsfcGKwh.difference === null), "unavailable BSFC remains null and is not subtracted");
 console.log(`PASS ${n}/${n}  CR=${s.cr.toFixed(1)} disp=${s.displacementCc.toFixed(0)}cc pmax=${s.pmaxBar.toFixed(0)}bar etaNet=${(100*s.etaNet).toFixed(1)}% P=${s.netPowerKw.toFixed(1)}kW`);

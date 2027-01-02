@@ -56,6 +56,7 @@ not confirmed by this model; the default operating point gives roughly
 - Scenario settings can be exported and imported as versioned JSON. Imports
   validate every simulation parameter and report actionable errors in Polish.
 - Cycle analysis groups consecutive sampled phases in integration order, reports their angular durations, indicated work and sampled pressure, temperature and shaft-torque peaks, and exports the full trace as CSV or a versioned JSON report with settings and summary. Phase work uses the integrator's left-endpoint pressure times volume change; positive work is expansion, negative work is compression, and friction is excluded. Phase boundaries have the resolution of the simulation step and angles wrap at 360°.
+- Step-size comparison runs the same settings at 2°, 1°, 0.5° and 0.25° and reports successive signed differences and percentage changes for six metrics, with CSV/JSON exports. A zero or unavailable denominator gives no percentage. These differences neither estimate numerical error nor validate the model.
 - Local sensitivity profile perturbs each numeric parameter in both directions
   around the current operating point, ranks the dimensionless elasticity and
   reports the metric range. CSV and JSON downloads retain the full profile.

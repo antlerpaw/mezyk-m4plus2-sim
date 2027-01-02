@@ -102,6 +102,10 @@ Lewy tłok: moduł 2-suwowy. Prawy tłok: moduł 4-suwowy, wał 2x szybciej, prz
 <div class="row"><button id="runLocal">Policz czułość lokalną</button><button id="downloadLocalCsv" disabled>Pobierz CSV</button><button id="downloadLocalJson" disabled>Pobierz JSON</button></div>
 <div class="legend" id="localStatus" aria-live="polite">Ranking pokazuje procentową zmianę metryki względem procentowej zmiany każdego parametru w pobliżu bieżącego punktu.</div><div id="localTable"></div>
 <hr>
+<label>Wpływ kroku całkowania</label>
+<div class="row"><button id="runConvergence">Porównaj kroki</button><button id="convergenceCsv" disabled>Pobierz CSV</button><button id="convergenceJson" disabled>Pobierz JSON</button></div>
+<div class="legend" id="convergenceStatus" aria-live="polite">Porównanie kroków 2°, 1°, 0,5° i 0,25° dla bieżących ustawień. Różnice nie są oszacowaniem błędu ani walidacją modelu.</div><div id="convergenceTable"></div>
+<hr>
 <label>Mapa pracy dla dwóch parametrów</label>
 <div class="row"><label style="flex:1">Oś X <select id="mapX"><option value="rpm2">Prędkość wału [obr/min]</option><option value="boostBar">Doładowanie [bar]</option><option value="lambda">Lambda</option><option value="alphaDeg">Kąt alfa [°]</option><option value="clearanceMm">Luz [mm]</option><option value="k">Stosunek skoków k</option></select></label>
 <label style="flex:1">Oś Y <select id="mapY"><option value="boostBar">Doładowanie [bar]</option><option value="rpm2">Prędkość wału [obr/min]</option><option value="lambda">Lambda</option><option value="alphaDeg">Kąt alfa [°]</option><option value="clearanceMm">Luz [mm]</option><option value="k">Stosunek skoków k</option></select></label></div>
@@ -124,6 +128,7 @@ import { runBatch, exportCsv, exportJson, runSensitivity, exportSensitivityCsv, 
 import { compareBatches, exportComparisonMarkdown, exportComparisonCsv, exportComparisonJson } from "./stats.mjs";
 import { exportScenario, importScenario } from "./scenario.mjs";
 import { analyzeCycle, exportCycleCsv, exportCycleJson } from "./cycle-analysis.mjs";
+import { runConvergence, exportConvergenceCsv, exportConvergenceJson } from "./convergence.mjs";
 const $ = id => document.getElementById(id);
 let params = { ...DEFAULTS };
 let result = runCycle(params, { stepDeg: 0.5 });
@@ -133,9 +138,16 @@ let comparisonParamsA = null, comparisonParamsB = null, comparisonNames = { a: "
 let sensitivityResult = null;
 let localSensitivityResult = null;
 let operatingMap = null;
+let convergenceResult = null;
 let deg = 330, playing = true, slow = 1, last = performance.now();
 const particles = Array.from({length: 260}, () => ({x: Math.random(), y: Math.random(), vx:0, vy:0, life: Math.random()}));
 function readControls(){
+  if (convergenceResult) {
+    convergenceResult = null;
+    $("convergenceCsv").disabled = $("convergenceJson").disabled = true;
+    $("convergenceTable").replaceChildren();
+    $("convergenceStatus").textContent = "Ustawienia zmieniono. Uruchom porównanie ponownie.";
+  }
   for (const id of ["rpm2","boostBar","lambda","ignitionBtdc","alphaDeg","k","clearanceMm"]) {
     params[id] = parseFloat($(id).value);
     $("v-"+id).textContent = $(id).value;
@@ -188,6 +200,24 @@ function download(name, content, type){
   const a = document.createElement("a"); a.href = url; a.download = name; a.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
+$("runConvergence").onclick = () => {
+  convergenceResult = runConvergence(params);
+  const table = document.createElement("table");
+  const heading = table.insertRow();
+  for (const title of ["Krok [°]", "Moc netto [kW]", "Zmiana mocy [kW]", "Zmiana [%]", "Zapłon"]) {
+    const cell = document.createElement("th"); cell.textContent = title; heading.append(cell);
+  }
+  const fmt = value => Number.isFinite(value) ? value.toFixed(2) : "—";
+  for (const row of convergenceResult.results) {
+    const tr = table.insertRow();
+    for (const value of [row.stepDeg, fmt(row.metrics.netPowerKw), fmt(row.changes.netPowerKw.difference), fmt(row.changes.netPowerKw.relativePct), row.ignited ? "tak" : "nie"]) tr.insertCell().textContent = value;
+  }
+  $("convergenceTable").replaceChildren(table);
+  $("convergenceStatus").textContent = "Zmiany są liczone względem poprzedniego, większego kroku; procent względem jego wartości bezwzględnej. Wyniki nie są oszacowaniem błędu ani walidacją modelu. Pozostałe metryki są w plikach.";
+  $("convergenceCsv").disabled = $("convergenceJson").disabled = false;
+};
+$("convergenceCsv").onclick = () => { if (convergenceResult) download("m4plus2-krok.csv", exportConvergenceCsv(convergenceResult), "text/csv;charset=utf-8"); };
+$("convergenceJson").onclick = () => { if (convergenceResult) download("m4plus2-krok.json", exportConvergenceJson(convergenceResult), "application/json;charset=utf-8"); };
 $("cycleCsv").onclick = () => download("m4plus2-cykl.csv", exportCycleCsv(result), "text/csv;charset=utf-8");
 $("cycleJson").onclick = () => download("m4plus2-cykl.json", exportCycleJson(result), "application/json;charset=utf-8");
 $("runBatch").onclick = () => {
